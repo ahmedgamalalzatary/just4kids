@@ -106,6 +106,9 @@ export const whatsappRequests = mysqlTable("whatsapp_requests", {
   bookingId: varchar("booking_id", { length: 36 }),
   decidedAt: datetime("decided_at", { mode: "date", fsp: 3 }),
   createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  // How many times staff were reminded of the request while it waited for a decision, and when last.
+  staffReminders: int("staff_reminders").notNull().default(0),
+  staffRemindedAt: datetime("staff_reminded_at", { mode: "date", fsp: 3 }),
 }, table => [
   index("whatsapp_requests_conversation_index").on(table.conversationId),
   foreignKey({ name: "whatsapp_request_conversation_fk", columns: [table.conversationId], foreignColumns: [whatsappConversations.id] }).onDelete("restrict"),

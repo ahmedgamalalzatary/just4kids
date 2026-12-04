@@ -184,6 +184,25 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
         await transaction.insert(whatsappMessages).values({ conversationId: conversation.id, direction: "outbound", audience: "client", status: "pending", turnId: randomUUID(), body: text, idempotencyKey: `${OUR_KEY}${randomUUID()}`, chatId: conversation.chatId, createdAt: now });
       });
     },
+    /** Requests still waiting for a staff decision that were reminded fewer than max times, the last time (or created) at or before the given time. */
+    async undecidedRequests(remindedBefore: Date, max: number) {
+      return db.select({ number: whatsappRequests.number, details: whatsappRequests.details, staffReminders: whatsappRequests.staffReminders }).from(whatsappRequests)
+        .where(and(eq(whatsappRequests.status, "pending"), lt(whatsappRequests.staffReminders, max), or(and(isNull(whatsappRequests.staffRemindedAt), lte(whatsappRequests.createdAt, remindedBefore)), lte(whatsappRequests.staffRemindedAt, remindedBefore))))
+        .orderBy(asc(whatsappRequests.number));
+    },
+    /** Queues one reminder of an undecided request to the staff numbers (the header, then the request as first sent), unless it was decided or reminded since it was read. */
+    async queueStaffReminder(number: number, seen: number, header: (round: number) => string, staffChatIds: string[], now: Date) {
+      await db.transaction(async transaction => {
+        const counted = await transaction.update(whatsappRequests).set({ staffReminders: seen + 1, staffRemindedAt: now })
+          .where(and(eq(whatsappRequests.number, number), eq(whatsappRequests.status, "pending"), eq(whatsappRequests.staffReminders, seen)));
+        if (affected(counted) !== 1) return;
+        const [request] = await transaction.select({ conversationId: whatsappRequests.conversationId }).from(whatsappRequests).where(eq(whatsappRequests.number, number));
+        const [first] = await transaction.select({ body: whatsappMessages.body }).from(whatsappMessages)
+          .where(and(eq(whatsappMessages.requestNumber, number), eq(whatsappMessages.audience, "staff"), eq(whatsappMessages.direction, "outbound"))).orderBy(asc(whatsappMessages.id)).limit(1);
+        const body = [header(seen + 1), first?.body].filter(Boolean).join("\n\n"), turnId = randomUUID();
+        await transaction.insert(whatsappMessages).values(staffChatIds.map(chatId => ({ conversationId: request!.conversationId, direction: "outbound" as const, audience: "staff" as const, status: "pending" as const, turnId, body, idempotencyKey: `${OUR_KEY}${randomUUID()}`, chatId, requestNumber: number, createdAt: now })));
+      });
+    },
     /** Each barber's free whole hours on each date, for the lists the client chooses from. */
     async freeHours(barberIds: string[], dates: string[]) {
       if (!barberIds.length) return {};

@@ -44,7 +44,7 @@ export function createWhatsApp(connection: ReturnType<typeof createDatabase>, se
   };
   const drain = async () => { await Promise.all((await service.due()).map(id => track(service.process(id, true)))); };
   // Each sweep first queues any reservation-day reminders and unfinished-booking messages that are due, then sends and answers.
-  const sweep = async () => { await service.remind(); await service.nudge(); await drain(); };
+  const sweep = async () => { await service.remind(); await service.nudge(); await service.remindStaff(); await drain(); };
   let timer: NodeJS.Timeout | undefined;
 
   const router = Router();
@@ -86,6 +86,8 @@ export function createWhatsApp(connection: ReturnType<typeof createDatabase>, se
     remind: () => service.remind(),
     /** Queues the unfinished-booking messages that are due. */
     nudge: () => service.nudge(),
+    /** Queues the staff reminders of undecided requests that are due. */
+    remindStaff: () => service.remindStaff(),
     /** Resolves once all work started so far has finished. */
     async idle() { while (running.size) await Promise.all(running); },
   };

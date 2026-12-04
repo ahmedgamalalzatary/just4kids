@@ -1,5 +1,5 @@
 import { TransactionRollbackError } from "drizzle-orm";
-import type { WhatsAppAddressDetails, WhatsAppCancelDetails, WhatsAppMedia, WhatsAppReservation } from "@just4kids/db/schema";
+import type { WhatsAppAddressDetails, WhatsAppCancelDetails, WhatsAppMedia, WhatsAppRequestDetails, WhatsAppReservation } from "@just4kids/db/schema";
 import type { WhatsAppSettings } from "../../configs/env.js";
 import { HttpError } from "../../lib/http-error.js";
 import type { Transaction } from "../availability/availability.repository.js";
@@ -25,6 +25,9 @@ const backoff = (failures: number) => Math.min(30_000 * 2 ** (failures - 1), 10 
 const TAKEOVER_MS = 15 * 60_000;
 // Kuwait time of the reservation-day reminder.
 const REMINDER_TIME = "08:00";
+// A request staff have not decided is sent to them again this often, at most this many times.
+const STAFF_REMINDER_MS = 30 * 60_000;
+const STAFF_REMINDERS = 3;
 
 export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>) {
   const staffChatId = (phone: string) => `${phone.slice(1)}@c.us`;
@@ -293,6 +296,18 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
   return {
     process,
     async due() { return repository.due(now()); },
+    /**
+     * Resends each request staff have not decided to the staff numbers, every STAFF_REMINDER_MS, STAFF_REMINDERS times at most.
+     * A request whose reservation time has come (Kuwait time) is no longer reminded. The sweep sends what was queued.
+     */
+    async remindStaff() {
+      const current = now(), kuwait = new Date(current.getTime() + 3 * 3_600_000).toISOString().slice(0, 16);
+      for (const request of await repository.undecidedRequests(new Date(current.getTime() - STAFF_REMINDER_MS), STAFF_REMINDERS)) {
+        const { date, startTime } = "type" in request.details && request.details.type ? request.details.reservation : request.details as WhatsAppRequestDetails;
+        if (`${date}T${startTime}` <= kuwait) continue;
+        await repository.queueStaffReminder(request.number, request.staffReminders, round => `⏰ Reminder ${round}/${STAFF_REMINDERS}: request #${request.number} is still waiting for a decision.`, staffChatIds, current);
+      }
+    },
     /** Queues the Arabic salon message, once, for each new booking left unfinished for 10 minutes; the sweep sends it. */
     async nudge() {
       const current = now();

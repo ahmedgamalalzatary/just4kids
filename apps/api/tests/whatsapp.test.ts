@@ -832,6 +832,51 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
   });
 });
 
+describe("staff reminder for undecided requests", () => {
+  const sweep = async () => { await h.whatsapp.remindStaff(); await h.whatsapp.drain(); await h.whatsapp.idle(); };
+  // Requests left undecided by earlier tests are reminded in the same sweep, so each test looks at its own request.
+  const reminders = (number: number) => h.sent.filter(message => message.chatId === staffChat && message.text.startsWith("⏰") && message.text.includes(`#${number}`));
+
+  it("resends an undecided request to staff every 30 minutes, 3 times at most", async () => {
+    const { phone } = client();
+    const number = await confirmed(phone);
+    const original = h.sent.filter(message => message.chatId === staffChat).at(-1)!.text;
+    h.advance(30 * 60_000 - 1000);
+    await sweep();
+    expect(reminders(number)).toEqual([]);
+    for (let round = 1; round <= 3; round++) {
+      h.advance(round === 1 ? 1000 : 30 * 60_000);
+      await sweep();
+      expect(reminders(number)).toHaveLength(round);
+      expect(reminders(number).at(-1)!.text).toBe(`⏰ Reminder ${round}/3: request #${number} is still waiting for a decision.\n\n${original}`);
+    }
+    h.advance(30 * 60_000);
+    await sweep();
+    expect(reminders(number)).toHaveLength(3);
+  });
+
+  it("stops once the request is decided", async () => {
+    const { phone } = client();
+    const number = await confirmed(phone);
+    h.advance(30 * 60_000);
+    await sweep();
+    expect(reminders(number)).toHaveLength(1);
+    await fromStaff(`no ${number}`);
+    h.advance(30 * 60_000);
+    await sweep();
+    expect(reminders(number)).toHaveLength(1);
+  });
+
+  it("does not remind about a request whose time has passed", async () => {
+    const { phone } = client();
+    const number = await confirmed(phone);
+    const { details } = (await stored(phone)).requests.at(-1)! as { details: WhatsAppRequestDetails };
+    h.at(new Date(`${details.date}T${details.startTime}:00+03:00`));
+    await sweep();
+    expect(reminders(number)).toEqual([]);
+  });
+});
+
 describe("unfinished booking message", () => {
   const send = async (phone: string, ...texts: string[]) => { for (const text of texts) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); } };
   const sweep = async () => { await h.whatsapp.nudge(); await h.whatsapp.drain(); await h.whatsapp.idle(); };

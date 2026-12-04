@@ -302,6 +302,13 @@
       "when": 1795614677557,
       "tag": "0042_barber_photo_favorite_barber",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "5",
+      "when": 1796406959335,
+      "tag": "0043_whatsapp_staff_reminders",
+      "breakpoints": true
     }
   ]
 }
