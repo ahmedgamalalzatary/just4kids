@@ -1,10 +1,10 @@
 import { createHmac } from "node:crypto";
 import { freeWholeHours } from "../src/modules/availability/availability.service.js";
 import { describe, expect, it, vi } from "vitest";
-import { parseInbound, parseOwnMessage, verifySignature, createOpenWa } from "../src/modules/whatsapp/openwa.js";
+import { parseCall, parseInbound, parseOwnMessage, verifySignature, createOpenWa } from "../src/modules/whatsapp/openwa.js";
 import { AiRefusedError, createAi, parseInterpretation } from "../src/modules/whatsapp/ai.js";
 import { aiFailureMessage, parseStaffAddress, parseStaffCommand, staffMessage } from "../src/modules/whatsapp/messages.js";
-import { NOT_PROVIDED } from "../src/modules/whatsapp/flow.js";
+import { CALL, NOT_PROVIDED, VOICE_NOTE } from "../src/modules/whatsapp/flow.js";
 import { readOwnerPrompt } from "../src/modules/whatsapp/index.js";
 import apiPackage from "../package.json" with { type: "json" };
 
@@ -41,7 +41,6 @@ describe("OpenWA inbound messages", () => {
     ["the session's own message", message({ fromMe: true })],
     ["a group message", message({ isGroup: true, kind: "group", chatId: "1203630@g.us" })],
     ["a status broadcast", message({ kind: "status" })],
-    ["a voice note", message({ type: "voice", body: "" })],
     ["an image", message({ type: "image" })],
     ["a location without coordinates", message({ type: "location" })],
     ["an empty text", message({ body: "   " })],
@@ -52,6 +51,32 @@ describe("OpenWA inbound messages", () => {
   });
   it("turns a shared location into a Google Maps link", () => {
     expect(parseInbound(message({ type: "location", body: "", location: { latitude: 29.3, longitude: 48.05 } }), "business")).toMatchObject({ text: "https://www.google.com/maps?q=29.3,48.05" });
+  });
+  it.each(["voice", "ptt", "audio"])("turns a %s message into the voice-note marker, without its content", type => {
+    expect(parseInbound(message({ type, body: "" }), "business")).toEqual({ key: "msg_business_ABC", phone: "+96550000001", chatId: "96550000001@c.us", text: VOICE_NOTE });
+  });
+});
+
+describe("OpenWA incoming calls", () => {
+  const call = (data: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) => ({
+    event: "call.received", timestamp: "2026-12-04T10:00:00.000Z", sessionId: "business", idempotencyKey: "call_business_XYZ", deliveryId: "dlv_2",
+    data: { callId: "XYZ", from: "96550000001@c.us", isVideo: false, isGroup: false, timestamp: 1, ...data },
+    ...envelope,
+  });
+  it("reads the call to reject and the client message it stands for", () => {
+    expect(parseCall(call(), "business")).toEqual({ callId: "XYZ", inbound: { key: "call_business_XYZ", phone: "+96550000001", chatId: "96550000001@c.us", text: CALL } });
+    expect(parseCall(call({ isVideo: true }), "business")).toMatchObject({ callId: "XYZ", inbound: { text: CALL } });
+  });
+  it("still rejects a caller whose number is hidden, with no message to answer", () => {
+    expect(parseCall(call({ from: "123456789@lid" }), "business")).toEqual({ callId: "XYZ", inbound: null });
+  });
+  it.each([
+    ["a message event", message()],
+    ["another session", call({}, { sessionId: "other" })],
+    ["a group call", call({ isGroup: true })],
+    ["a call without an id", call({ callId: "" })],
+  ])("ignores %s", (_name, payload) => {
+    expect(parseCall(payload, "business")).toBeNull();
   });
 });
 
@@ -93,6 +118,17 @@ describe("OpenWA send-text", () => {
     expect(url).toBe("http://openwa:2785/api/sessions/business%20session/messages/send-image");
     expect(init).toMatchObject({ headers: { "Idempotency-Key": "j4k-key-2" } });
     expect(JSON.parse(String(init!.body))).toEqual({ chatId: "96550000001@c.us", base64: Buffer.from("photo").toString("base64"), mimetype: "image/jpeg", filename: "price-list.jpg", caption: "Prices" });
+  });
+  it("rejects a ringing call with the API key", async () => {
+    const fetcher = respond(200, { success: true });
+    expect(await createOpenWa(settings, fetcher).rejectCall("call/1")).toBe(true);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe("http://openwa:2785/api/sessions/business%20session/calls/call%2F1/reject");
+    expect(init).toMatchObject({ method: "POST", headers: { "X-API-Key": "openwa-key" } });
+  });
+  it("reports a call it could not reject, without throwing", async () => {
+    expect(await createOpenWa(settings, respond(404, { statusCode: 404 })).rejectCall("gone")).toBe(false);
+    expect(await createOpenWa(settings, vi.fn<typeof fetch>().mockRejectedValue(new TypeError("fetch failed"))).rejectCall("x")).toBe(false);
   });
   it("retries later when OpenWA cannot be reached", async () => {
     const fetcher = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("fetch failed"));

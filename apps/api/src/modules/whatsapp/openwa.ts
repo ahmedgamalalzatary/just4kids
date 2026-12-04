@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { phoneSchema } from "@just4kids/contracts";
 import type { WhatsAppSettings } from "../../configs/env.js";
+import { CALL, VOICE_NOTE } from "./flow.js";
 
 // OpenWA v0.25.0: X-OpenWA-Signature is "sha256=<hex>" over the exact raw request body.
 export function verifySignature(raw: Buffer, header: string | undefined, secret: string) {
@@ -27,6 +28,8 @@ const individualText = (data: z.infer<typeof inboundSchema>["data"]) => {
   if (data.isGroup || data.kind !== "individual") return null;
   // A shared location reaches the flow as the Google Maps link staff receive.
   if (data.type === "location" && data.location) return `https://www.google.com/maps?q=${data.location.latitude},${data.location.longitude}`;
+  // A voice note (or audio file) is never listened to: it only gets the no-calls note and the menu.
+  if (["voice", "ptt", "audio"].includes(data.type)) return VOICE_NOTE;
   return data.type === "text" && data.body?.trim() ? data.body.trim() : null;
 };
 const phoneOf = (address: string | null | undefined) => {
@@ -44,6 +47,23 @@ export function parseInbound(payload: unknown, sessionId: string): Inbound | nul
   if (session !== sessionId || data.fromMe || !text) return null;
   const phone = data.from.endsWith("@lid") ? phoneSchema.safeParse(`+${data.senderPhone ?? ""}`).data ?? null : phoneOf(data.from);
   return phone ? { key: idempotencyKey, phone, chatId: data.chatId, text } : null;
+}
+
+const callSchema = z.object({
+  event: z.literal("call.received"), sessionId: z.string(), idempotencyKey: z.string().min(1).max(255),
+  // OpenWA gives the caller's phone ("<digits>@c.us") when WhatsApp shares it, otherwise a privacy id.
+  data: z.object({ callId: z.string().min(1).max(255), from: z.string(), isGroup: z.boolean() }),
+});
+/**
+ * An individual call to reject, and the client message it stands for (answered with the no-calls note and the menu);
+ * inbound is null when the caller's number is hidden. Null for every other event.
+ */
+export function parseCall(payload: unknown, sessionId: string): { callId: string; inbound: Inbound | null } | null {
+  const parsed = callSchema.safeParse(payload);
+  if (!parsed.success || parsed.data.sessionId !== sessionId || parsed.data.data.isGroup) return null;
+  const { data: { callId, from }, idempotencyKey } = parsed.data;
+  const phone = phoneOf(from);
+  return { callId, inbound: phone ? { key: idempotencyKey, phone, chatId: from, text: CALL } : null };
 }
 
 /** A message sent from the linked number: typed on the phone, or the system's own send, which the repository tells apart. */
@@ -80,7 +100,19 @@ export function createOpenWa(settings: WhatsAppSettings["openwa"], fetcher: type
     if (code === "IDEMPOTENCY_OUTCOME_UNKNOWN" || code === "IDEMPOTENCY_KEY_REUSED") return { status: "failed", error: `OpenWA ${response.status} ${code}` };
     return { status: "retry", error: `OpenWA ${response.status}${code ? ` ${code}` : ""}` };
   }
+  /** Rejects a ringing call; false when it could not (already ended, or OpenWA unreachable), which needs no retry. */
+  async function rejectCall(callId: string) {
+    try {
+      const response = await fetcher(`${settings.baseUrl}/api/sessions/${encodeURIComponent(settings.sessionId)}/calls/${encodeURIComponent(callId)}/reject`, {
+        method: "POST", headers: { "X-API-Key": settings.apiKey }, signal: AbortSignal.timeout(30_000),
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
   return {
+    rejectCall,
     sendText: (chatId: string, text: string, key: string) => send("send-text", { chatId, text, linkPreview: false }, key),
     sendImage: (chatId: string, photo: Photo, caption: string, key: string) => send("send-image", { chatId, base64: photo.data.toString("base64"), mimetype: photo.mimetype, filename: photo.filename, caption }, key),
   };

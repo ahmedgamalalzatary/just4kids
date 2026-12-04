@@ -130,7 +130,7 @@ Onboarding steps, run on the server once the open decisions below are settled (`
 2. Create the session: `curl -X POST http://127.0.0.1:2785/api/sessions -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{"name":"just4kids"}'`. Put the returned `id` in `OPENWA_SESSION_ID`.
 3. Link the number: `POST /api/sessions/<id>/start`, then scan the QR from `GET /api/sessions/<id>/qr` (or the OpenWA dashboard) with the business phone.
 4. Create a send-only key for the API: `POST /api/auth/api-keys` with `{"name":"just4kids-api","role":"operator","allowedSessions":["<id>"]}`. Put the returned `apiKey` in `OPENWA_API_KEY`.
-5. Register the webhook: `POST /api/sessions/<id>/webhooks` with `{"url":"http://api:4000/whatsapp/webhook","events":["message.received","message.sent"],"secret":"<OPENWA_WEBHOOK_SECRET>"}`. `message.sent` is what lets a staff reply from the phone pause the AI.
+5. Register the webhook: `POST /api/sessions/<id>/webhooks` with `{"url":"http://api:4000/whatsapp/webhook","events":["message.received","message.sent","call.received"],"secret":"<OPENWA_WEBHOOK_SECRET>"}`. `message.sent` is what lets a staff reply from the phone pause the AI. `call.received` lets the system reject a client's call and answer it with the menu.
 6. Fill the remaining settings in `.env.production` (`OPENWA_BASE_URL=http://openwa:2785`, `OPENWA_WEBHOOK_SECRET`, `STAFF_WHATSAPP_NUMBER`, `AI_*`), then restart: `pnpm docker:up:whatsapp`. The API log says "with the WhatsApp intake" when it is on.
 
 Open decisions and the ordered go-live steps are in [docs/backend-phases.md](docs/backend-phases.md#phase-12--arabic-whatsapp-booking-request-intake). In short, still open: the owner's final prompt, and OpenWA onboarding (which phone/SIM and the engine).

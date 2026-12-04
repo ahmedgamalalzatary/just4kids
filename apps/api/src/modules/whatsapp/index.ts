@@ -9,7 +9,7 @@ import { createAi } from "./ai.js";
 import { createBookingRepository } from "../bookings/booking.repository.js";
 import { createVisitService } from "../bookings/visit.service.js";
 import type { WhatsAppMedia } from "@just4kids/db/schema";
-import { createOpenWa, parseInbound, parseOwnMessage, verifySignature } from "./openwa.js";
+import { createOpenWa, parseCall, parseInbound, parseOwnMessage, verifySignature } from "./openwa.js";
 import type { Photo } from "./openwa.js";
 import { createWhatsAppRepository } from "./whatsapp.repository.js";
 import { createWhatsAppService } from "./whatsapp.service.js";
@@ -34,7 +34,8 @@ const barberPhotoReader = (uploadsDir: string) => async (id: string): Promise<Ph
 export function createWhatsApp(connection: ReturnType<typeof createDatabase>, settings: WhatsAppSettings, options: { fetch?: typeof fetch; prompt?: string; now?: () => Date; uploadsDir?: string } = {}) {
   const now = options.now ?? (() => new Date());
   const repository = createWhatsAppRepository(connection);
-  const service = createWhatsAppService(repository, createBookingRepository(connection), createVisitService(connection), createOpenWa(settings.openwa, options.fetch), createAi(settings.ai, options.fetch), settings, options.prompt ?? readOwnerPrompt(), readPriceLists(), now, barberPhotoReader(options.uploadsDir ?? "uploads"));
+  const openwa = createOpenWa(settings.openwa, options.fetch);
+  const service = createWhatsAppService(repository, createBookingRepository(connection), createVisitService(connection), openwa, createAi(settings.ai, options.fetch), settings, options.prompt ?? readOwnerPrompt(), readPriceLists(), now, barberPhotoReader(options.uploadsDir ?? "uploads"));
   const running = new Set<Promise<void>>();
   const track = (work: Promise<void>) => {
     const tracked = work.catch((error: unknown) => { console.error("WhatsApp processing failed", error instanceof Error ? error.message : error); }).finally(() => running.delete(tracked));
@@ -61,7 +62,11 @@ export function createWhatsApp(connection: ReturnType<typeof createDatabase>, se
         response.json({ status: "received" });
         return;
       }
-      const inbound = parseInbound(payload, settings.openwa.sessionId);
+      const call = parseCall(payload, settings.openwa.sessionId);
+      // A client's call is rejected at once and answered like a message; a staff number's call rings as usual.
+      if (call && call.inbound && settings.staffPhones.includes(call.inbound.phone)) { response.json({ status: "ignored" }); return; }
+      if (call) void track(openwa.rejectCall(call.callId).then(rejected => { if (!rejected) console.warn("WhatsApp call could not be rejected"); }));
+      const inbound = call ? call.inbound : parseInbound(payload, settings.openwa.sessionId);
       if (!inbound) { response.json({ status: "ignored" }); return; }
       const conversationId = await repository.receive(inbound, now());
       // Answering continues after the acknowledgement, so OpenWA's delivery does not wait for the AI.

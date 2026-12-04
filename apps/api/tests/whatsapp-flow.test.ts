@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WhatsAppFlow, WhatsAppReservation } from "@just4kids/db/schema";
-import { advance, NOT_PROVIDED, reminder, render, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_TEXT, unfinishedBooking } from "../src/modules/whatsapp/flow.js";
+import { advance, CALL, NOT_PROVIDED, reminder, render, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_TEXT, unfinishedBooking, VOICE_NOTE } from "../src/modules/whatsapp/flow.js";
 import type { FlowContext } from "../src/modules/whatsapp/flow.js";
 
 const barber = { id: "b1", name: "Lenny" };
@@ -54,6 +54,20 @@ describe("WhatsApp flow", () => {
     const turn = await advance({ ...atConfirm, step: "address", visitType: "hospital" }, input, context, noAi);
     expect(turn.state).toMatchObject({ step: "confirm", hospital: { wing: "A", floor: "2", room: "12" } });
   });
+  describe("calls and voice notes", () => {
+    it.each([VOICE_NOTE, CALL])("answers %s with the no-calls note and the main menu, dropping a half-made booking, without the AI", async marker => {
+      const turn = await advance({ ...atConfirm, language: "ar" }, marker, context, noAi);
+      expect(turn.state).toEqual({ step: "menu", language: "ar" });
+      expect(turn.reply).toBe(`عذراً، لا نستقبل المكالمات أو الرسائل الصوتية على هذا الرقم. يرجى الكتابة أو الاختيار من القائمة:\n\n${render({ step: "menu", language: "ar" }, context)}`);
+      expect((await advance({ step: "who", language: "en" }, marker, context, noAi)).reply).toMatch(/^Sorry, we don't take calls or voice notes on this number\. Please type or choose from the list:\n\n.*\n1\. Book an appointment/s);
+    });
+    it("gives a new client the note in both languages, then the language list", async () => {
+      const turn = await advance(null, VOICE_NOTE, context, noAi);
+      expect(turn.state.step).toBe("language");
+      expect(turn.reply).toMatch(/^عذراً، لا نستقبل.*\nSorry, we don't take calls.*\n\n.*1\. English\n2\. العربية/s);
+    });
+  });
+
   it("always opens with the language menu, whatever the first message says", async () => {
     const turn = await advance(null, "ابي احجز", context, noAi);
     expect(turn.state.step).toBe("language");

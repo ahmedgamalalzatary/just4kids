@@ -35,13 +35,13 @@ const barberName = `Barber${randomInt(100000, 999999)}`, areaName = `Area${rando
 const uploadsDir = mkdtempSync(join(tmpdir(), "j4k-uploads-"));
 const branchName = `Farwaniya salon ${randomInt(100000, 999999)}`, branchId = randomUUID();
 function harness(whatsappSettings = settings) {
-  const sent: Sent[] = [], aiCalls: { role: string; content: string }[][] = [];
+  const sent: Sent[] = [], aiCalls: { role: string; content: string }[][] = [], rejected: string[] = [];
   const decisions: (Decision | Error | number)[] = [];
   let sendStatus: (sent: Sent) => { status: number; body?: unknown } = () => ({ status: 201 });
   // Reservations must start in the future, so the clock follows the real date.
   let clock = new Date();
   const fetcher: typeof fetch = async (input, init) => {
-    const url = String(input), body = JSON.parse(String(init?.body));
+    const url = String(input), body = init?.body ? JSON.parse(String(init.body)) : null;
     if (url === "http://ai.test/v1/chat/completions") {
       aiCalls.push(body.messages);
       const next = decisions.shift() ?? new Error("no AI answer queued");
@@ -59,12 +59,16 @@ function harness(whatsappSettings = settings) {
       sent.push({ chatId: body.chatId, text: body.caption, key: new Headers(init?.headers).get("Idempotency-Key")!, image: { mimetype: body.mimetype, size: Buffer.from(body.base64, "base64").length, filename: body.filename } });
       return Response.json({ messageId: `m-${sent.length}`, timestamp: 1 }, { status: 201 });
     }
+    if (url.startsWith(`http://openwa.test/api/sessions/${sessionId}/calls/`)) {
+      rejected.push(decodeURIComponent(url.split("/calls/")[1]!.replace(/\/reject$/, "")));
+      return Response.json({ success: true });
+    }
     throw new Error(`unexpected request to ${url}`);
   };
   const whatsapp = createWhatsApp(connection, whatsappSettings, { fetch: fetcher, prompt: "OWNER RULES", now: () => clock, uploadsDir });
   const app = createApp({ auth, connection, env, whatsapp });
   return {
-    app, whatsapp, sent, aiCalls,
+    app, whatsapp, sent, aiCalls, rejected,
     answer: (...next: (Decision | Error | number)[]) => { decisions.push(...next); },
     failSends: (next: typeof sendStatus) => { sendStatus = next; },
     advance: (ms: number) => { clock = new Date(clock.getTime() + ms); },
@@ -152,12 +156,46 @@ describe("WhatsApp webhook", () => {
 
   it("acknowledges ignored events without storing or answering them", async () => {
     const { phone } = client();
-    for (const body of [payload(phone, "", { type: "voice" }), payload(phone, "مرحبا", { fromMe: true }), { ...payload(phone, "مرحبا"), idempotencyKey: undefined }, { event: "session.status", sessionId, data: {} }]) {
+    for (const body of [payload(phone, "", { type: "image" }), payload(phone, "مرحبا", { fromMe: true }), { ...payload(phone, "مرحبا"), idempotencyKey: undefined }, { event: "session.status", sessionId, data: {} }]) {
       expect((await deliver(h.app, body)).status).toBe(200);
     }
     await h.whatsapp.idle();
     expect((await stored(phone)).conversation).toBeUndefined();
     expect(h.aiCalls).toHaveLength(0);
+  });
+
+  const call = (phone: string, callId = `call-${keyCounter++}`) => ({ event: "call.received", timestamp: "2026-12-04T10:00:00.000Z", sessionId, idempotencyKey: `call_${callId}`, deliveryId: "dlv_3",
+    data: { callId, from: `${phone.slice(1)}@c.us`, isVideo: false, isGroup: false, timestamp: 1 } });
+
+  it("rejects a client's call and sends the no-calls note with the menu, once per call, without the AI", async () => {
+    const { phone, chatId } = client();
+    await deliver(h.app, payload(phone, "مرحبا")); await h.whatsapp.idle();
+    await deliver(h.app, payload(phone, "2")); await h.whatsapp.idle();
+    const ringing = call(phone);
+    expect((await deliver(h.app, ringing)).status).toBe(200);
+    await deliver(h.app, ringing); await h.whatsapp.idle();
+    expect(h.rejected).toEqual([ringing.data.callId, ringing.data.callId]);
+    const answers = h.sent.filter(item => item.chatId === chatId);
+    expect(answers).toHaveLength(3);
+    expect(answers.at(-1)!.text).toMatch(/^عذراً، لا نستقبل المكالمات أو الرسائل الصوتية على هذا الرقم\..*\n1\. حجز موعد/s);
+    expect((await stored(phone)).messages.filter(item => item.direction === "inbound").map(item => item.body)).toEqual(["مرحبا", "2", "[call]"]);
+    expect(h.aiCalls).toHaveLength(0);
+  });
+
+  it("answers a voice note with the note and the menu, without listening to it", async () => {
+    const { phone, chatId } = client();
+    await deliver(h.app, payload(phone, "مرحبا")); await h.whatsapp.idle();
+    await deliver(h.app, payload(phone, "2")); await h.whatsapp.idle();
+    await deliver(h.app, payload(phone, "", { type: "voice" })); await h.whatsapp.idle();
+    expect(h.sent.filter(item => item.chatId === chatId).at(-1)!.text).toMatch(/^عذراً، لا نستقبل المكالمات أو الرسائل الصوتية.*\n1\. حجز موعد/s);
+    expect(h.aiCalls).toHaveLength(0);
+  });
+
+  it("lets a staff number's call ring", async () => {
+    expect((await deliver(h.app, call(staff))).status).toBe(200);
+    await h.whatsapp.idle();
+    expect(h.rejected).toHaveLength(0);
+    expect(h.sent).toHaveLength(0);
   });
 
   it("is not blocked by the browser origin guard and needs no session", async () => {

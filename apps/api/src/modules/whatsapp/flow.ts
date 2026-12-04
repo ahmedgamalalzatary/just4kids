@@ -35,6 +35,13 @@ export type Turn = { state: WhatsAppFlow; reply: string; staff?: StaffNotice; im
 // The one message (Arabic only) to a client who started a new booking and stopped answering for UNFINISHED_BOOKING_MS.
 export const UNFINISHED_BOOKING_TEXT = "يمكنكم زيارتنا ف الصالون و يوجد خدمه نسائيه بالصالون";
 export const UNFINISHED_BOOKING_MS = 10 * 60_000;
+// A voice note or a call is stored as this text and only answered with NO_CALLS and the menu: nothing listens to it.
+export const VOICE_NOTE = "[voice note]";
+export const CALL = "[call]";
+const NO_CALLS: Record<"en" | "ar", string> = {
+  en: "Sorry, we don't take calls or voice notes on this number. Please type or choose from the list:",
+  ar: "عذراً، لا نستقبل المكالمات أو الرسائل الصوتية على هذا الرقم. يرجى الكتابة أو الاختيار من القائمة:",
+};
 const BOOKING_STEPS: WhatsAppFlowStep[] = ["who", "adults", "children", "date", "barber", "time", "extra", "visitType", "savedAddress", "area", "address", "confirm"];
 /** True while a new booking is started and unfinished, and its one message was not sent yet; an address change is not a booking. */
 export const unfinishedBooking = (flow: WhatsAppFlow | null) => Boolean(flow && BOOKING_STEPS.includes(flow.step) && !flow.addressChange && !flow.nudged);
@@ -667,6 +674,10 @@ const MAX_REPLY_CHARS = 400;
 
 /** One client message: menu input is handled by the code, anything else goes through the AI. */
 export async function advance(state: WhatsAppFlow | null, text: string, context: FlowContext, ask: (state: WhatsAppFlow) => Promise<Interpretation>): Promise<Turn> {
+  // A client with no language yet gets the note in both languages and the language list.
+  if (text === VOICE_NOTE || text === CALL) {
+    return state?.language ? move(freshBooking(state), "menu", context, NO_CALLS[state.language]) : move({ step: "language", language: null }, "language", context, `${NO_CALLS.ar}\n${NO_CALLS.en}`);
+  }
   if (!state?.language && state?.step !== "language") return move({ step: "language", language: null }, "language", context);
   if (/^(menu|القائمة|قائمة)$/i.test(text.trim())) return move(state.language ? freshBooking(state) : state, state.language ? "menu" : "language", context);
   // A client who chose "any barber" before that option was removed chooses a barber now; one left on the old barber-first order chooses the day first.
