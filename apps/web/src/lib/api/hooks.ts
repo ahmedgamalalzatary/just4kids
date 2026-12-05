@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BarberLocation, BookingWithClientCreate, SettingsResponse, SettingsUpdate } from "@just4kids/contracts";
+import type { BarberLocation, BookingWithClientCreate, SettingsResponse, SettingsUpdate, TravelResponse, TravelUpdate } from "@just4kids/contracts";
 import type { ClientLookup } from "./types";
 import type {
   AreaCreate, AreaUpdate,
@@ -35,7 +35,30 @@ export const keys = {
   booking: (id: string) => ["bookings", id] as const,
   reports: ["reports"] as const,
   settings: ["settings"] as const,
+  travel: ["travel"] as const,
 };
+
+// Travel ---------------------------------------------------------------------
+
+export function useTravel() {
+  return useQuery({ queryKey: keys.travel, queryFn: ({ signal }) => apiRequest<TravelResponse>("/travel", { signal }) });
+}
+
+export function useUpdateTravel() {
+  return useApiMutation((input: TravelUpdate, csrfToken) => apiRequest<TravelResponse>("/travel", { method: "PUT", body: input, csrfToken }), { invalidate: () => [keys.travel] });
+}
+
+export function useCreateGovernorate() {
+  return useApiMutation((input: { name: string }, csrfToken) => apiRequest<{ id: string; name: string }>("/travel/governorates", { method: "POST", body: input, csrfToken }), { invalidate: () => [keys.travel] });
+}
+
+export function useRenameGovernorate() {
+  return useApiMutation(({ id, name }: { id: string; name: string }, csrfToken) => apiRequest<{ id: string; name: string }>(`/travel/governorates/${id}`, { method: "PATCH", body: { name }, csrfToken }), { invalidate: () => [keys.travel] });
+}
+
+export function useDeleteGovernorate() {
+  return useApiMutation(({ id }: { id: string }, csrfToken) => apiRequest<void>(`/travel/governorates/${id}`, { method: "DELETE", csrfToken }), { invalidate: () => [keys.travel] });
+}
 
 // Settings -------------------------------------------------------------------
 

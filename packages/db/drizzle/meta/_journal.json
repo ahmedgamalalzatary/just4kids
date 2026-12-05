@@ -323,6 +323,13 @@
       "when": 1796447644161,
       "tag": "0045_visit_lengths",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "5",
+      "when": 1796448164428,
+      "tag": "0046_travel_settings",
+      "breakpoints": true
     }
   ]
 }

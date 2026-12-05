@@ -17,6 +17,7 @@ import { createCollections } from "./modules/collections/index.js";
 import { createReports } from "./modules/reports/index.js";
 import { createLocations } from "./modules/locations/index.js";
 import { createSettings } from "./modules/settings/index.js";
+import { createTravel } from "./modules/travel/index.js";
 import type { WhatsAppModule } from "./modules/whatsapp/index.js";
 
 export function createApp(options?: { auth: AuthModule; connection?: ReturnType<typeof createDatabase>; env?: ApiEnv; whatsapp?: WhatsAppModule }) {
@@ -41,6 +42,7 @@ export function createApp(options?: { auth: AuthModule; connection?: ReturnType<
     if (options.connection) app.use("/reports", createReports(options.connection, options.auth));
     if (options.connection) app.use("/locations", createLocations(options.connection, options.auth));
     if (options.connection) app.use("/settings", createSettings(options.connection, options.auth));
+    if (options.connection) app.use("/travel", createTravel(options.connection, options.auth));
     if (options.connection) {
       const schedules = createSchedules(options.connection, options.auth);
       app.use("/schedules", schedules.router);
