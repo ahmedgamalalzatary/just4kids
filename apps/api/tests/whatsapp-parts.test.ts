@@ -184,6 +184,12 @@ describe("staff messages", () => {
       "", "للموافقة: yes 12", "للرفض: no 12 <السبب>", "لتعديل العنوان: address 12 قطعة 3، شارع 5، منزل 10، <رابط الخرائط>", "أو أنشئ الحجز من لوحة التحكم، ثم ارفض الطلب هنا.",
     ].join("\n"));
   });
+  it("tells staff about a client who tried twice and found no barber, without a barber, date or time", () => {
+    expect(staffMessage({ type: "no_barber", tried: ["2026-11-01 13:00", "2026-11-01 16:00"], details: { ...details, barberId: null, barberName: null } }, "+96550000001", null)).toBe([
+      "⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً", "العميل: +96550000001", "الأوقات التي جربها: 2026-11-01 13:00، 2026-11-01 16:00",
+      "لمن: كبار وأطفال", "الكبار: 1", "الأطفال: 2", "ذوو احتياجات خاصة: 1", "المنطقة: Hawally", "العنوان: قطعة 3، شارع 5، منزل 12", "", "تواصل مع العميل لترتيب موعد إن أمكن.",
+    ].join("\n"));
+  });
   it.each([["boy", "ولد"], ["girl", "بنت"], ["baby", "رضيع"], ["special", "ذوو احتياجات خاصة"], ["both", "ولد وبنت"], ["medical", "خدمة حالة مرضية"], ["adults", "كبار"], ["family", "كبار وأطفال"]] as const)("tells staff the client chose %s", (who, label) => {
     expect(staffMessage({ type: "new_request", details: { ...details, who } }, "+96550000001", 12).split("\n")[2]).toBe(`لمن: ${label}`);
   });

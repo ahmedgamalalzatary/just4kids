@@ -9,13 +9,14 @@ export const addressHelp = () => `Write the parts to change, separated by commas
 const WHO_LABELS: Record<WhatsAppWho, string> = { boy: "ولد", girl: "بنت", baby: "رضيع", special: "ذوو احتياجات خاصة", both: "ولد وبنت", medical: "خدمة حالة مرضية", adults: "كبار", family: "كبار وأطفال" };
 export const hospitalNote = (hospital: WhatsAppHospital) => `المستشفى: جناح ${hospital.wing}، دور ${hospital.floor}، غرفة ${hospital.room}`;
 
-function requestLines(details: WhatsAppRequestDetails) {
+/** A request's lines; without the visit, the barber, date and time are left out (the client found no barber). */
+function requestLines(details: WhatsAppRequestDetails, visit = true) {
   const { address } = details;
   const typed = addressText(address, "ar");
   return [
     ...(details.who ? [`لمن: ${WHO_LABELS[details.who]}`] : []), `الكبار: ${details.adults}`, `الأطفال: ${details.children}`, ...(details.specialChildren ? [`ذوو احتياجات خاصة: ${details.specialChildren}`] : []),
     ...(details.visitType ? [`نوع الزيارة: ${details.visitType === "hospital" ? "مستشفى" : "منزل"}`] : []),
-    `الحلاق: ${details.barberName ?? "أي حلاق (يختار الموظف)"}`, `التاريخ: ${details.date}`, `الوقت: ${details.startTime} - ${details.endTime}`, ...(details.extra ? [extraNote(details.extra)] : []),
+    ...(visit ? [`الحلاق: ${details.barberName ?? "أي حلاق (يختار الموظف)"}`, `التاريخ: ${details.date}`, `الوقت: ${details.startTime} - ${details.endTime}`] : []), ...(details.extra ? [extraNote(details.extra)] : []),
     ...(details.extraHourBusy ? ["⚠️ الحلاق غير متاح في ساعة الخدمة الإضافية. تواصل مع العميل وأنشئ الحجز يدوياً من لوحة التحكم."] : []),
     `المنطقة: ${details.area}`, ...(details.hospital ? [`موقع المستشفى: جناح ${details.hospital.wing}، دور ${details.hospital.floor}، غرفة ${details.hospital.room}`] : []), ...(typed ? [`العنوان: ${typed}`] : []), ...(address.mapsUrl ? [`الموقع: ${address.mapsUrl}`] : []),
   ];
@@ -52,6 +53,9 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
       `العنوان الجديد: ${line(notice.area.name, notice.address)}`, ...(notice.address.mapsUrl ? [`الموقع: ${notice.address.mapsUrl}`] : []),
       "", `للموافقة وتغيير العنوان: yes ${requestNumber}`, `للرفض والتواصل مع العميل: no ${requestNumber} <السبب>`,
     ].join("\n");
+  }
+  if (notice.type === "no_barber") {
+    return [`⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً`, `العميل: ${phone}`, `الأوقات التي جربها: ${notice.tried.join("، ")}`, ...requestLines(notice.details, false), "", "تواصل مع العميل لترتيب موعد إن أمكن."].join("\n");
   }
   if (notice.type === "change") return ["Client wants to change or cancel", `Client: ${phone}`, ...(earlierRequests.length ? [`Requests: ${earlierRequests.map(number => `#${number}`).join(", ")}`] : []), `Message: ${notice.text}`].join("\n");
   return ["WhatsApp message for staff", `Client: ${phone}`, notice.summary].join("\n");

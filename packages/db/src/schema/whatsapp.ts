@@ -43,14 +43,16 @@ export type WhatsAppStaffAction =
   | { type: "change"; text: string; reservation?: WhatsAppReservation }
   | { type: "talk" }
   | { type: "forward"; summary: string }
-  | { type: "address_change"; requestNumber: number; reservation: WhatsAppReservation; area: string; address: WhatsAppAddress };
+  | { type: "address_change"; requestNumber: number; reservation: WhatsAppReservation; area: string; address: WhatsAppAddress }
+  | { type: "no_barber"; tried: string[]; details: WhatsAppRequestDetails };
 // Where one client is in the numbered menus.
 // savedAddress asks whether the barber comes to the address of the client's last reservation.
 // noUpcoming offers a booking when the client checks a reservation and has none; reminder is the reservation-day message (confirm or cancel).
 // verify shows one reservation (option 5) to confirm, change its address (addressConfirm sends the new one to staff), or cancel.
 // reservation is no longer used; older saved chats may still be on it and go back to the menu.
 // suggest offers the barber the code chose once the address is known (barber lists the others who can come).
-export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm" | "suggest";
+// barberTimes lists barbers with their other start times that day, when no barber can come at the time chosen.
+export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm" | "suggest" | "barberTimes";
 export type WhatsAppFlow = {
   step: WhatsAppFlowStep; language: "en" | "ar" | null;
   // The step to return to after the client changes language in the middle of a booking.
@@ -78,6 +80,9 @@ export type WhatsAppFlow = {
   pick?: "verify";
   // True once the unfinished-booking message was sent for this booking, so it is sent once.
   nudged?: boolean;
+  // How many times no barber could come at the date and time chosen ("date HH:MM" each), kept across restarts of the booking
+  // until the chat goes idle; staff are told once, on the second.
+  noBarberTries?: number; noBarberTried?: string[];
 };
 
 export const whatsappConversations = mysqlTable("whatsapp_conversations", {
