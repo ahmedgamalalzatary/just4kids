@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "@just4kids/db";
 import { ADDRESS_NOT_PROVIDED } from "@just4kids/contracts";
 import type { WhatsAppRequestDetails } from "@just4kids/db/schema";
-import { accounts, appSettings, areas, bookingRevisions, bookingVisitEvents, branches, bookings, clientAddresses, clients, employeeWorkDays, employeeWorkIntervals, employees, whatsappConversations, whatsappMessages, whatsappRequests } from "@just4kids/db/schema";
+import { accounts, appSettings, areas, bookingRevisions, bookingVisitEvents, branches, bookings, clientAddresses, clients, employeeWorkDays, employeeWorkIntervals, employees, visitLengths, whatsappConversations, whatsappMessages, whatsappRequests } from "@just4kids/db/schema";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/modules/auth/index.js";
 import { apiEnvSchema } from "../src/configs/env.js";
@@ -918,6 +918,54 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     } finally {
       await connection.db.update(employees).set({ photoUpdatedAt: null }).where(eq(employees.accountId, barberId));
     }
+  });
+});
+
+describe("auto-approve", () => {
+  /** Auto-approves one-child requests for the test's duration (the migration's row for 1 child), and marks this file's area. */
+  async function autoApprove(work: () => Promise<void>, areaNeedsStaff = false) {
+    await connection.db.update(visitLengths).set({ autoApprove: true }).where(eq(visitLengths.children, 1));
+    await connection.db.update(areas).set({ staffApproval: areaNeedsStaff }).where(eq(areas.name, areaName));
+    try { await work(); } finally {
+      await connection.db.update(visitLengths).set({ autoApprove: false }).where(eq(visitLengths.children, 1));
+      await connection.db.update(areas).set({ staffApproval: false }).where(eq(areas.name, areaName));
+    }
+  }
+
+  it("books a ticked number of children at once, tells the client it is confirmed, and only informs staff", () => autoApprove(async () => {
+    const { phone, chatId } = client();
+    await toConfirm(phone);
+    h.sent.length = 0;
+    await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
+    const [request] = (await stored(phone)).requests;
+    expect(request).toMatchObject({ status: "approved", bookingId: expect.any(String) });
+    expect(request!.decidedAt).not.toBeNull();
+    const [booking] = await connection.db.select().from(bookings).where(eq(bookings.id, request!.bookingId!));
+    expect(booking).toMatchObject({ employeeId: barberId, childCount: 1, visitStatus: "booked" });
+    const toStaff = h.sent.filter(message => message.chatId === staffChat);
+    expect(toStaff).toHaveLength(1);
+    expect(toStaff[0]!.text).toContain(`تمت الموافقة تلقائياً على حجز من واتساب #${request!.number}`);
+    expect(toStaff[0]!.text).toContain(`الحجز: ${booking!.reference}`);
+    expect(toStaff[0]!.text).toContain("لا يلزم أي إجراء.");
+    expect(toStaff[0]!.text).not.toContain("yes ");
+    expect(h.sent.filter(message => message.chatId === chatId).map(message => message.text)).toEqual([expect.stringMatching(/^✅ Your reservation is confirmed\.\n📅 .+\n💈 Barber: /)]);
+    // Staff can no longer decide it.
+    h.sent.length = 0;
+    await fromStaff(`no ${request!.number}`);
+    expect(h.sent.at(-1)!.text).toBe(`Request #${request!.number} was already approved.`);
+  }));
+
+  it("sends the request to staff as usual in an area that always needs staff", () => autoApprove(async () => {
+    const { phone } = client();
+    const number = await confirmed(phone);
+    expect((await stored(phone)).requests[0]).toMatchObject({ number, status: "pending", bookingId: null });
+    expect(h.sent.find(message => message.chatId === staffChat)!.text).toContain(`للموافقة: yes ${number}`);
+  }, true));
+
+  it("sends the request to staff as usual for a number of children that is not ticked", async () => {
+    const { phone } = client();
+    const number = await confirmed(phone);
+    expect((await stored(phone)).requests[0]).toMatchObject({ number, status: "pending" });
   });
 });
 

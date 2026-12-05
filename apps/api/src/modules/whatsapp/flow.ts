@@ -32,7 +32,8 @@ export const DEFAULT_VISIT: VisitLengths = { lengths: [{ children: 1, minutes: 6
 export type FlowTravel = { settings: TravelSettings; days: Record<string, Record<string, DayVisit[]>> };
 export type FlowContext = { travel?: FlowTravel; favoriteBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[] };
 export type StaffNotice =
-  | { type: "new_request"; details: WhatsAppRequestDetails }
+  // automatic: set by the service when the request was auto-approved: the reservation it became.
+  | { type: "new_request"; details: WhatsAppRequestDetails; automatic?: { bookingId: string; reference: string } }
   // automatic: set by the service when the cancellation is done at once (outside the late cancellation hours): the reservation it cancels, or the waiting request.
   | { type: "cancel"; reservation: WhatsAppReservation; language: "en" | "ar" | null; automatic?: { bookingId: string | null; waiting: number | null } }
   | { type: "change"; text: string; reservation?: WhatsAppReservation }

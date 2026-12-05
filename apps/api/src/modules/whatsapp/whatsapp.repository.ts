@@ -142,7 +142,6 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
       const salonBranches = await db.select({ id: branches.id, name: branches.name }).from(branches).orderBy(asc(branches.name));
       return { barbers, areas: enabledAreas, branches: salonBranches };
     },
-    /** The addresses of the client's reservations, newest first, so the last home address can be offered again. */
     /** The client's favorite barber: the one set on the client page, else the barber of their latest reservation; null for a new client. */
     async favoriteBarber(phone: string) {
       const [client] = await db.select({ id: clients.id, favorite: clients.favoriteBarberId }).from(clients).where(eq(clients.phone, phone));
@@ -161,6 +160,12 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
       for (const row of rows) ((days[row.employeeId] ??= {})[row.date] ??= []).push({ id: row.id, startTime: row.startTime, endTime: row.endTime, area: row.address.area });
       return days;
     },
+    /** True when the area's WhatsApp requests always wait for staff, even when auto-approved. */
+    async areaNeedsStaff(areaId: string) {
+      const [area] = await db.select({ staffApproval: areas.staffApproval }).from(areas).where(eq(areas.id, areaId));
+      return area?.staffApproval ?? true;
+    },
+    /** The addresses of the client's reservations, newest first, so the last home address can be offered again. */
     async reservationAddresses(phone: string) {
       const rows = await db.select({ address: bookings.addressSnapshot }).from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId))
         .where(eq(clients.phone, phone)).orderBy(desc(bookings.createdAt)).limit(20);
@@ -273,7 +278,9 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
       if (turn.staff) {
         let action: WhatsAppStaffAction, requestNumber: number | null = null, notice = turn.staff;
         if (turn.staff.type === "new_request") {
-          const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: turn.staff.details, createdAt: now }).$returningId();
+          // An auto-approved request is stored as already approved, with the reservation it became.
+          const decided = turn.staff.automatic ? { status: "approved" as const, bookingId: turn.staff.automatic.bookingId, decidedAt: now } : {};
+          const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: turn.staff.details, ...decided, createdAt: now }).$returningId();
           requestNumber = created!.number;
           action = { ...turn.staff.details, type: "new_request", requestNumber };
         } else if (turn.staff.type === "cancel") {

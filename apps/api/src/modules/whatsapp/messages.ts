@@ -23,6 +23,9 @@ function requestLines(details: WhatsAppRequestDetails) {
 
 /** The message sent to the staff number: a reservation request uses the Arabic template, the rest is English; client text is copied as written. */
 export function staffMessage(notice: StaffNotice, phone: string, requestNumber: number | null, earlierRequests: number[] = []) {
+  if (notice.type === "new_request" && notice.automatic) {
+    return [`تمت الموافقة تلقائياً على حجز من واتساب #${requestNumber}`, `العميل: ${phone}`, `الحجز: ${notice.automatic.reference}`, ...requestLines(notice.details), "", "لا يلزم أي إجراء."].join("\n");
+  }
   if (notice.type === "new_request") {
     const approve = notice.details.barberId ? `yes ${requestNumber}` : `yes ${requestNumber} <اسم الحلاق>`;
     return [`طلب حجز جديد من واتساب #${requestNumber}`, `العميل: ${phone}`, ...requestLines(notice.details), "", `للموافقة: ${approve}`, `للرفض: no ${requestNumber} <السبب>`, `لتعديل العنوان: address ${requestNumber} قطعة 3، شارع 5، منزل 10، <رابط الخرائط>`, "أو أنشئ الحجز من لوحة التحكم، ثم ارفض الطلب هنا."].join("\n");

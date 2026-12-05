@@ -85,7 +85,7 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
           <TableRow>
             <TableHead>Children</TableHead>
             <TableHead>Visit length</TableHead>
-            <TableHead>Auto-approve (not active yet)</TableHead>
+            <TableHead>Auto-approve</TableHead>
             <TableHead><span className="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
@@ -137,7 +137,7 @@ function SettingsScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Visit length</CardTitle>
-              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). WhatsApp offers whole hours, so a half hour is rounded up there.</CardDescription>
+              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). WhatsApp offers whole hours, so a half hour is rounded up there. Auto-approve books a confirmed WhatsApp request at once with the suggested barber, unless its area needs staff (Areas page).</CardDescription>
             </CardHeader>
             <CardContent><VisitLengthsForm saved={settings.data} /></CardContent>
           </Card>

@@ -96,6 +96,38 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
     }
   }
 
+  /** The reservation a request becomes with this barber: its window, counts, and the extra service and hospital location as notes. */
+  function reservationInput(details: WhatsAppRequestDetails, barberId: string) {
+    const notes = [details.extra ? extraReservationNote(details.extra) : null, details.hospital ? hospitalNote(details.hospital) : null].filter(Boolean).join("\n") || undefined;
+    return { employeeId: barberId, date: details.date, startTime: details.startTime, endTime: details.endTime, adultCount: details.adults, childCount: details.children, specialChildCount: details.specialChildren, ...(notes ? { notes } : {}) };
+  }
+
+  /**
+   * Books a confirmed request at once when the dashboard auto-approves its number of children and its area does not always need staff:
+   * the reservation is made with the suggested barber, the client is told it is confirmed, and staff only get an info message.
+   * False when it was not done (not auto-approved, the extra hour is busy, or the reservation rules refused it): staff decide it as before.
+   */
+  async function approveAtOnce(conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn & { staff: Extract<StaffNotice, { type: "new_request" }> }, earlierRequests: number[]) {
+    const { details } = turn.staff;
+    if (!details.barberId || details.extraHourBusy) return false;
+    if (!(await systemSettings()).visitLengths.find(row => row.children === details.children)?.autoApprove) return false;
+    if (await repository.areaNeedsStaff(details.areaId)) return false;
+    const barber = (await repository.options()).barbers.find(item => item.id === details.barberId);
+    const administrator = await repository.administrator();
+    if (!barber || !administrator) return false;
+    const language = details.language ?? null;
+    try {
+      await bookings.createForPhone(reservationInput(details, barber.id), { phone: conversation.phone, address: { areaId: details.areaId, area: details.area, ...details.address } }, administrator,
+        (transaction, booking) => repository.commitTurnIn(transaction, conversation, inboundId,
+          { ...turn, reply: clientApproved(language, details, barberName(barber, language)), staff: { ...turn.staff, automatic: { bookingId: booking.id, reference: booking.reference } } }, staffChatIds, earlierRequests, now()),
+        { requireTravelFit: true });
+      return true;
+    } catch (error) {
+      if (error instanceof TransactionRollbackError || error instanceof HttpError) return false;
+      throw error;
+    }
+  }
+
   /** Cancels what the client asked to cancel: the reservation, or the request staff had not decided yet. */
   async function approveCancel(number: number, details: WhatsAppCancelDetails, client: { id: string; chatId: string }, staff: { id: string; phone: string; chatId: string }, staffInboundId: number) {
     const { reservation } = details;
@@ -226,12 +258,10 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
     }
     const administrator = await repository.administrator();
     if (!administrator) { await repository.answerPlainly(staff, message.id, "No enabled administrator account exists. Create the reservation in the dashboard.", now()); return; }
-    const { address } = details;
-    const notes = [details.extra ? extraReservationNote(details.extra) : null, details.hospital ? hospitalNote(details.hospital) : null].filter(Boolean).join("\n") || undefined;
     try {
       await bookings.createForPhone(
-        { employeeId: barber.id, date: details.date, startTime: details.startTime, endTime: details.endTime, adultCount: details.adults, childCount: details.children, specialChildCount: details.specialChildren, ...(notes ? { notes } : {}) },
-        { phone: client.phone, address: { areaId: details.areaId, area: details.area, ...address } },
+        reservationInput(details, barber.id),
+        { phone: client.phone, address: { areaId: details.areaId, area: details.area, ...details.address } },
         administrator,
         (transaction, booking) => repository.settleApproval(transaction, command.number, booking.id, client, clientApproved(language, details, barberName(barber, language)), staff, message.id, `Request #${command.number} approved. Reservation ${booking.reference} created with ${barber.name}. The client was told.`, { chatIds: otherStaff(staff.phone), text: `Request #${command.number} was approved by ${staff.phone}. Reservation ${booking.reference} created with ${barber.name}.\nIt can no longer be changed here.` }, now()),
         // Unlike the dashboard, staff cannot approve a visit that leaves too little travel time; they can choose another barber.
@@ -290,8 +320,10 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
           ];
           return ai.interpret(messages);
         });
-        const cancelled = turn.staff?.type === "cancel" && await cancelAtOnce(conversation, message.id, { ...turn, staff: turn.staff }, requests);
-        if (!cancelled) await repository.commitTurn(conversation, message.id, turn, staffChatIds, requests, now());
+        // A cancellation or a new request may be done at once; otherwise it goes to staff.
+        const done = turn.staff?.type === "cancel" ? await cancelAtOnce(conversation, message.id, { ...turn, staff: turn.staff }, requests)
+          : turn.staff?.type === "new_request" ? await approveAtOnce(conversation, message.id, { ...turn, staff: turn.staff }, requests) : false;
+        if (!done) await repository.commitTurn(conversation, message.id, turn, staffChatIds, requests, now());
         flow = turn.state;
       } catch (error) {
         console.error(`WhatsApp AI answer failed for conversation ${id}: ${error instanceof Error ? error.message : "unknown error"}`);
