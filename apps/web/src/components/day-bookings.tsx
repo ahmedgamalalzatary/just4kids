@@ -10,7 +10,8 @@ import { Ltr } from "@/components/page";
 import { VisitStatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import type { Booking } from "@/lib/api/types";
+import type { Booking, BookingTravel } from "@/lib/api/types";
+import { TravelChip } from "@/components/travel";
 import { formatAddress, mapLink } from "@/lib/address";
 import { useSendToBarber } from "@/lib/api/hooks";
 import { haircutSummary, whatsAppLink } from "@/lib/day";
@@ -51,7 +52,7 @@ export function WhatsAppButton({ booking, barberPhone, size = "sm" }: { booking:
 }
 
 /** One row of the administrator's day list («Reservation dispatch»): barber, time, client, counts, and the quick actions. */
-export function DayBookingRow({ booking, barberPhone, photoVersion }: { booking: Booking; barberPhone: string | undefined; photoVersion?: string | null | undefined }) {
+export function DayBookingRow({ booking, barberPhone, photoVersion, travel }: { booking: Booking; barberPhone: string | undefined; photoVersion?: string | null | undefined; travel?: BookingTravel | undefined }) {
   const [editOpen, setEditOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const muted = booking.visitStatus === "cancelled" || booking.visitStatus === "no_show";
@@ -62,7 +63,10 @@ export function DayBookingRow({ booking, barberPhone, photoVersion }: { booking:
           <EmployeeAvatar employeeId={booking.employee.id} name={booking.employee.displayName} version={photoVersion} className="size-10" />
           <p className="min-w-0 truncate font-medium">{booking.employee.displayName}</p>
         </div>
-        <TimeChip booking={booking} />
+        <span className="flex flex-col items-end gap-1 lg:items-start">
+          <TimeChip booking={booking} />
+          <TravelChip travel={travel} />
+        </span>
       </div>
       <Link href={`/bookings/${booking.id}`} className="min-w-0 rounded-md hover:underline">
         <p className="flex flex-wrap items-center gap-x-2 font-medium"><Ltr className="text-sm font-normal">{booking.client.phone}</Ltr></p>
@@ -84,7 +88,7 @@ export function DayBookingRow({ booking, barberPhone, photoVersion }: { booking:
 }
 
 /** A barber's visit card: who, where, call and map, then the next visit steps. */
-export function VisitCard({ booking }: { booking: Booking }) {
+export function VisitCard({ booking, travel }: { booking: Booking; travel?: BookingTravel | undefined }) {
   const map = mapLink(booking.address);
   return (
     <Card className="flex flex-col gap-3 p-4">
@@ -92,6 +96,7 @@ export function VisitCard({ booking }: { booking: Booking }) {
         <span className="flex items-center gap-2">
           {booking.seenByBarberAt === null ? <NewBookingDot /> : null}
           <TimeChip booking={booking} />
+          <TravelChip travel={travel} />
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
           <VisitStatusBadge status={booking.visitStatus} />

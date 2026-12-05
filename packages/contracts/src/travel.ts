@@ -33,6 +33,11 @@ export const travelResponseSchema = z.object({
   barbers: z.array(z.object({ id, name: z.string(), areaId: id.nullable(), branchId: id.nullable() })),
 });
 
+const time = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+// A planned visit to check against the barber's day; bookingId is the reservation being moved, left out of the day.
+export const travelCheckQuerySchema = z.strictObject({ employeeId: id, date: z.iso.date(), startTime: time, endTime: time, area: name, bookingId: id.optional() });
+export const travelCheckResponseSchema = z.object({ fits: z.boolean(), minutes: z.number().int() });
+
 export type GovernorateCreate = z.infer<typeof governorateCreateSchema>;
 export type TravelUpdate = z.infer<typeof travelUpdateSchema>;
 export type TravelResponse = z.infer<typeof travelResponseSchema>;

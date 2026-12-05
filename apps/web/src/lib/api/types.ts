@@ -27,6 +27,9 @@ export type BookingMessage = z.output<typeof bookingMessageResponseSchema>;
 export type BookingRevision = z.output<typeof bookingRevisionResponseSchema>;
 
 export type Page<Key extends string, Item> = { [K in Key]: Item[] } & { total: number; limit: number; offset: number };
+// The travel before a reservation: its length, when it starts, and whether it runs into the visit before.
+export type BookingTravel = { minutes: number; from: string; clash: boolean };
+export type BookingPage = Page<"bookings", Booking> & { travel?: Record<string, BookingTravel> };
 
 export type ReservationReport = z.output<typeof reservationReportResponseSchema>;
 export type HaircutReport = z.output<typeof haircutReportResponseSchema>;

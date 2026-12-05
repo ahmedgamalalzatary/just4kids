@@ -10,6 +10,7 @@ import { AdminOnly } from "@/components/app-shell";
 import { EmployeeAvatar } from "@/components/avatar";
 import { PhoneBookingClient, type BookingClientSelection } from "@/components/phone-booking-client";
 import { Field, FormAlert } from "@/components/field";
+import { TravelWarning } from "@/components/travel";
 import { ErrorState, LoadingRows, PageHeader } from "@/components/page";
 import { SlotPills } from "@/components/booking-slot-pills";
 import { Button } from "@/components/ui/button";
@@ -209,6 +210,7 @@ function NewBookingScreen() {
               <div><dt className="text-xs text-muted-foreground">Client</dt><dd>{clientSelection ? clientSelection.client.phone : "—"}</dd></div>
             </dl>
             <div className="flex flex-col gap-3 border-t border-border px-5 py-4">
+              <TravelWarning visit={barber && slot && clientSelection ? { employeeId: barber.id, date, startTime: slot.startTime, endTime: slot.endTime, area: clientSelection.kind === "new" ? clientSelection.client.address.area : clientSelection.address.area } : null} />
               <FormAlert error={create.error ?? createNew.error ?? sendError} />
               <Button size="lg" variant="sun" onClick={saveOnly} disabled={!ready || busy}>
                 {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}

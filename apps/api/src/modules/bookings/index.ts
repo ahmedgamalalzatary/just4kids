@@ -24,6 +24,7 @@ export function createBookings(connection: ReturnType<typeof createDatabase>, au
   router.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
   router.use(auth.requireAuth);
   router.get("/", handle(async (request, response) => { response.json(await service.list(request.query, (response.locals.auth as Authenticated).account)); }));
+  router.get("/travel-check", auth.requireAdmin, handle(async (request, response) => { response.json(await service.checkTravel(request.query)); }));
   router.post("/", auth.requireAdmin, auth.requireCsrf, handle(async (request, response) => {
     response.status(201).json(await service.create(request.body, (response.locals.auth as Authenticated).account.id));
   }));

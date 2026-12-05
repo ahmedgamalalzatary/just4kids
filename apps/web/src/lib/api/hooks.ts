@@ -15,7 +15,7 @@ import { ApiError, apiRequest, apiUpload } from "./client";
 import { useApiMutation, useSession } from "./session";
 import type {
   Area,
-  Address, BarberCollection, BarberCollectionEvent, BarberCollectionReport, Booking, BookingMessage, BookingRevision, Branch, Client, ClientReport, ClientStatusEvent, ClientSummary, ComprehensiveReport, Eligibility, Employee, EmployeeReport, HaircutReport, Page, ReservationReport, SalonEntry, SalonEntryEvent, SalonReport, Schedule, TimeBlock, VisitEvent,
+  Address, BarberCollection, BarberCollectionEvent, BarberCollectionReport, Booking, BookingMessage, BookingPage, BookingRevision, Branch, Client, ClientReport, ClientStatusEvent, ClientSummary, ComprehensiveReport, Eligibility, Employee, EmployeeReport, HaircutReport, Page, ReservationReport, SalonEntry, SalonEntryEvent, SalonReport, Schedule, TimeBlock, VisitEvent,
 } from "./types";
 
 export const keys = {
@@ -39,6 +39,15 @@ export const keys = {
 };
 
 // Travel ---------------------------------------------------------------------
+
+/** Whether a planned visit leaves room for travel in the barber's day; nothing is asked until the visit is complete. */
+export function useTravelCheck(visit: { employeeId: string; date: string; startTime: string; endTime: string; area: string; bookingId?: string } | null) {
+  return useQuery({
+    queryKey: ["bookings", "travel-check", visit],
+    queryFn: ({ signal }) => apiRequest<{ fits: boolean; minutes: number }>("/bookings/travel-check", { query: visit!, signal }),
+    enabled: Boolean(visit?.area.trim()),
+  });
+}
 
 export function useTravel() {
   return useQuery({ queryKey: keys.travel, queryFn: ({ signal }) => apiRequest<TravelResponse>("/travel", { signal }) });
@@ -275,7 +284,7 @@ function useSeenListsRefresh(id: string, active: boolean, updatedAt: number) {
 export function useBookings(offset: number) {
   return useQuery({
     queryKey: keys.bookingList(offset),
-    queryFn: ({ signal }) => apiRequest<Page<"bookings", Booking>>("/bookings", { query: { limit: PAGE_SIZE, offset }, signal }),
+    queryFn: ({ signal }) => apiRequest<BookingPage>("/bookings", { query: { limit: PAGE_SIZE, offset }, signal }),
     placeholderData: keepPreviousData,
   });
 }
@@ -287,7 +296,7 @@ export function useDayBookings(date: string, employeeId?: string | null, enabled
   const query = { limit: DAY_LIMIT, date, ...(employeeId ? { employeeId } : {}) };
   return useQuery({
     queryKey: [...keys.bookings, "list", "day", date, employeeId ?? "all"],
-    queryFn: ({ signal }) => apiRequest<Page<"bookings", Booking>>("/bookings", { query, signal }),
+    queryFn: ({ signal }) => apiRequest<BookingPage>("/bookings", { query, signal }),
     enabled: enabled && Boolean(date),
     placeholderData: keepPreviousData,
   });

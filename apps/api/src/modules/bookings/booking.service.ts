@@ -1,4 +1,4 @@
-import { bookingCreateSchema, bookingListQuerySchema, bookingResponseSchema, bookingWithClientCreateSchema } from "@just4kids/contracts";
+import { bookingCreateSchema, bookingListQuerySchema, bookingResponseSchema, bookingWithClientCreateSchema, travelCheckQuerySchema, travelCheckResponseSchema } from "@just4kids/contracts";
 import type { Account } from "@just4kids/contracts";
 import { ForbiddenError, HttpError } from "../../lib/http-error.js";
 import type { BookingRepository } from "./booking.repository.js";
@@ -39,7 +39,9 @@ export function createBookingService(repository: BookingRepository) {
     async list(queryInput: unknown, actor: Account) {
       const query = bookingListQuerySchema.parse(queryInput);
       const result = await repository.list(actor, query);
-      return { bookings: result.rows.map(serializeBooking), total: result.total, ...query };
+      // travel: each reservation's travel before it, by id, for the dashboard to show on the schedule.
+      return { bookings: result.rows.map(serializeBooking), total: result.total, ...query, travel: await repository.travel(result.rows) };
     },
+    async checkTravel(queryInput: unknown) { return travelCheckResponseSchema.parse(await repository.checkTravel(travelCheckQuerySchema.parse(queryInput))); },
   };
 }

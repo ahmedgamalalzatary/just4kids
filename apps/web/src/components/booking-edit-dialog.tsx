@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Minus, Plus } from "lucide-react";
 import type { BookingEdit } from "@just4kids/contracts";
 import { Field, FormAlert } from "@/components/field";
+import { TravelWarning } from "@/components/travel";
 import { AddressFields } from "@/components/address-fields";
 import { LoadingRows, Ltr } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,8 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
   const countsChanged = adultCount !== booking.adultCount || childCount !== booking.childCount || specialChildCount !== booking.specialChildCount;
   const setChildren = (value: number) => { setChildCount(value); setSpecialChildCount(current => Math.min(current, value)); };
   const barberChanged = employeeId !== booking.employeeId;
+  // The area the visit will be in: the address being typed, the saved address chosen, or the reservation's own.
+  const area = editingAddress ? areaValue ?? "" : (client.data.addresses.find(address => address.id === addressId) ?? booking.address).area;
   const addressChanged = addressId !== KEEP_ADDRESS || (editingAddress && addressForm.formState.isDirty);
   const notesChanged = notes !== (booking.notes ?? "");
   const changed = timingChanged || countsChanged || barberChanged || addressChanged || notesChanged;
@@ -142,6 +145,7 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
         <Field label="Notes" optional><Textarea rows={2} value={notes} onChange={event => setNotes(event.target.value)} maxLength={1000} placeholder="Example: call before arrival" /></Field>
         <Field label={correction ? "Correction reason" : "Edit reason"} optional={!correction}><Textarea rows={2} value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} /></Field>
         {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+        {timingChanged || barberChanged || area !== booking.address.area ? <TravelWarning visit={{ employeeId, date, startTime, endTime, area, bookingId: booking.id }} /> : null}
         <FormAlert error={edit.error} />
       </div>
       <DialogFooter><Button onClick={submit} disabled={edit.isPending}>Save edit</Button></DialogFooter>

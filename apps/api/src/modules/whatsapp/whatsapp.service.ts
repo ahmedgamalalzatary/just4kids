@@ -234,6 +234,8 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
         { phone: client.phone, address: { areaId: details.areaId, area: details.area, ...address } },
         administrator,
         (transaction, booking) => repository.settleApproval(transaction, command.number, booking.id, client, clientApproved(language, details, barberName(barber, language)), staff, message.id, `Request #${command.number} approved. Reservation ${booking.reference} created with ${barber.name}. The client was told.`, { chatIds: otherStaff(staff.phone), text: `Request #${command.number} was approved by ${staff.phone}. Reservation ${booking.reference} created with ${barber.name}.\nIt can no longer be changed here.` }, now()),
+        // Unlike the dashboard, staff cannot approve a visit that leaves too little travel time; they can choose another barber.
+        { requireTravelFit: true },
       );
     } catch (error) {
       // The reservation rules refused it, for example the barber is busy: nothing was saved, so staff can decide again. A decision that came first rolled it back too.

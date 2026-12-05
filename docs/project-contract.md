@@ -111,6 +111,7 @@ Other rules:
 | --- | --- |
 | A client asks to change or cancel | The AI's menu sends their message to staff as written; staff make the change in the dashboard |
 | A client books on WhatsApp (decided 2026-12-05) | The visit length comes from the dashboard's table (Settings): minutes per number of children, a length for other counts, and what an extra service adds; WhatsApp rounds it up to whole hours (this might change later) |
+| Travel between a barber's visits (decided 2026-12-04/05) | Each reservation shows the travel before it, from the barber's visit before it that day (the first from the barber's optional base), using the dashboard's travel settings (area overrides first, then governorates; anything missing is 0), recalculated whenever the day changes. The dashboard warns when it does not fit but saves; staff `yes N` is refused |
 | A client confirms cancelling a reservation or a waiting request (decided 2026-12-05) | It is cancelled at once, the client is told, and staff get an alert that needs no action. Within the dashboard's "late cancellation hours" (Settings) before the reservation, it goes to staff for `yes` / `no` instead; empty hours means always at once |
 | A question the service text does not answer (prices, status, arrival time, complaints) | The AI says staff will be told and forwards a summary |
 | Staff reply from the phone holding the business number | The AI stops for that client until staff send `ai on +<number>` from the staff number |

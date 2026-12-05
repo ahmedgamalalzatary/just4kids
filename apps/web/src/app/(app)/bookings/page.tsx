@@ -6,6 +6,7 @@ import { Suspense, useId, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronRight, ChevronLeft, Plus } from "lucide-react";
 import { EmployeeAvatar } from "@/components/avatar";
 import { DayBookingRow, NewBookingDot, TimeChip, VisitCard } from "@/components/day-bookings";
+import { TravelChip } from "@/components/travel";
 import { Field } from "@/components/field";
 import { EmptyState, ErrorState, LoadingRows, Ltr, PageHeader } from "@/components/page";
 import { Pagination } from "@/components/pagination";
@@ -18,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBookings, useDayBookings, useEmployees } from "@/lib/api/hooks";
 import { useSession } from "@/lib/api/session";
-import type { Booking, Employee } from "@/lib/api/types";
+import type { Booking, Employee, BookingTravel } from "@/lib/api/types";
 import { daySummary, haircutSummary, shiftDate } from "@/lib/day";
 import { formatDate, kuwaitNow } from "@/lib/kuwait-time";
 import { isNewForBarber } from "@/lib/visit-rules";
@@ -30,7 +31,7 @@ function groupByDate(bookings: Booking[]) {
   return [...groups.entries()];
 }
 
-function BookingRow({ booking, showBarber, unseen, photoVersion }: { booking: Booking; showBarber: boolean; unseen: boolean; photoVersion?: string | null | undefined }) {
+function BookingRow({ booking, showBarber, unseen, photoVersion, travel }: { booking: Booking; showBarber: boolean; unseen: boolean; photoVersion?: string | null | undefined; travel?: BookingTravel | undefined }) {
   return (
     <li>
       <Link href={`/bookings/${booking.id}`} className="grid gap-2.5 px-4 py-4 transition-colors hover:bg-muted/50 sm:px-5 lg:grid-cols-[10rem_1fr_auto] lg:items-center lg:gap-6">
@@ -39,6 +40,7 @@ function BookingRow({ booking, showBarber, unseen, photoVersion }: { booking: Bo
             {unseen ? <NewBookingDot /> : null}
             <TimeChip booking={booking} />
           </span>
+          <TravelChip travel={travel} />
           {showBarber ? (
             <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
               <EmployeeAvatar employeeId={booking.employee.id} name={booking.employee.displayName} version={photoVersion} className="size-6 text-xs" />
@@ -105,9 +107,9 @@ function DayView({ date, barber, isAdmin, employees, newButton }: { date: string
       {bookings.length === 0 ? (
         <Card><EmptyState icon={CalendarDays} title="No appointments on this day" description={isAdmin ? "Choose another day or create a reservation." : "Visits assigned to you will appear here."} action={newButton} /></Card>
       ) : isAdmin ? (
-        <Card><ul className="divide-y divide-border">{bookings.map(booking => <DayBookingRow key={booking.id} booking={booking} barberPhone={byId.get(booking.employeeId)?.phone} photoVersion={byId.get(booking.employeeId)?.photoUpdatedAt} />)}</ul></Card>
+        <Card><ul className="divide-y divide-border">{bookings.map(booking => <DayBookingRow key={booking.id} booking={booking} barberPhone={byId.get(booking.employeeId)?.phone} photoVersion={byId.get(booking.employeeId)?.photoUpdatedAt} travel={day.data.travel?.[booking.id]} />)}</ul></Card>
       ) : (
-        <div className="flex flex-col gap-3">{bookings.map(booking => <VisitCard key={booking.id} booking={booking} />)}</div>
+        <div className="flex flex-col gap-3">{bookings.map(booking => <VisitCard key={booking.id} booking={booking} travel={day.data.travel?.[booking.id]} />)}</div>
       )}
       {total > bookings.length ? <p className="px-1 text-xs text-muted-foreground">Showing the first <span data-numeric>{bookings.length}</span> From <span data-numeric>{total}</span> appointments. Select a barber to view the full day.</p> : null}
     </div>
@@ -132,7 +134,7 @@ function AllView({ isAdmin, employees, newButton }: { isAdmin: boolean; employee
             {formatDate(date)}
             {date === today ? <span className="rounded-full bg-sun px-2 py-0.5 text-xs font-semibold text-sun-foreground">Today</span> : null}
           </h2>
-          <Card><ul className="divide-y divide-border">{items.map(booking => <BookingRow key={booking.id} booking={booking} showBarber={isAdmin} unseen={isNewForBarber(booking, isAdmin)} photoVersion={photos.get(booking.employeeId)} />)}</ul></Card>
+          <Card><ul className="divide-y divide-border">{items.map(booking => <BookingRow key={booking.id} booking={booking} showBarber={isAdmin} unseen={isNewForBarber(booking, isAdmin)} photoVersion={photos.get(booking.employeeId)} travel={bookings.data.travel?.[booking.id]} />)}</ul></Card>
         </section>
       ))}
       {bookings.data.total > bookings.data.limit ? <Card><Pagination total={bookings.data.total} limit={bookings.data.limit} offset={bookings.data.offset} onChange={setOffset} className="border-t-0" /></Card> : null}
