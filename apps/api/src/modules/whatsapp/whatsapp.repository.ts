@@ -11,6 +11,8 @@ import type { Turn } from "./flow.js";
 import { serializeBooking } from "../bookings/booking.service.js";
 import { unfinishedBooking } from "./flow.js";
 import { staffMessage } from "./messages.js";
+import type { DayVisit } from "../travel/travel.service.js";
+import { readTravelSettings } from "../travel/travel.repository.js";
 
 // Messages the system queues carry this key prefix; a message typed on the phone keeps OpenWA's key.
 const OUR_KEY = "j4k-";
@@ -141,6 +143,24 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
       return { barbers, areas: enabledAreas, branches: salonBranches };
     },
     /** The addresses of the client's reservations, newest first, so the last home address can be offered again. */
+    /** The client's favorite barber: the one set on the client page, else the barber of their latest reservation; null for a new client. */
+    async favoriteBarber(phone: string) {
+      const [client] = await db.select({ id: clients.id, favorite: clients.favoriteBarberId }).from(clients).where(eq(clients.phone, phone));
+      if (!client) return null;
+      if (client.favorite) return client.favorite;
+      const [last] = await db.select({ employeeId: bookings.employeeId }).from(bookings).where(eq(bookings.clientId, client.id)).orderBy(desc(bookings.date), desc(bookings.startTime)).limit(1);
+      return last?.employeeId ?? null;
+    },
+    travelSettings: () => readTravelSettings(db),
+    /** Each barber's reservations that hold their window, by date, for the travel between visits. */
+    async dayVisits(barberIds: string[], dates: string[]) {
+      const days: Record<string, Record<string, DayVisit[]>> = {};
+      if (!barberIds.length) return days;
+      const rows = await db.select({ id: bookings.id, employeeId: bookings.employeeId, date: bookings.date, startTime: bookings.startTime, endTime: bookings.endTime, address: bookings.addressSnapshot }).from(bookings)
+        .where(and(inArray(bookings.employeeId, barberIds), inArray(bookings.date, dates), inArray(bookings.visitStatus, ["booked", "arrived", "completed"])));
+      for (const row of rows) ((days[row.employeeId] ??= {})[row.date] ??= []).push({ id: row.id, startTime: row.startTime, endTime: row.endTime, area: row.address.area });
+      return days;
+    },
     async reservationAddresses(phone: string) {
       const rows = await db.select({ address: bookings.addressSnapshot }).from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId))
         .where(eq(clients.phone, phone)).orderBy(desc(bookings.createdAt)).limit(20);

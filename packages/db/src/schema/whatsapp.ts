@@ -49,7 +49,8 @@ export type WhatsAppStaffAction =
 // noUpcoming offers a booking when the client checks a reservation and has none; reminder is the reservation-day message (confirm or cancel).
 // verify shows one reservation (option 5) to confirm, change its address (addressConfirm sends the new one to staff), or cancel.
 // reservation is no longer used; older saved chats may still be on it and go back to the menu.
-export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm";
+// suggest offers the barber the code chose once the address is known (barber lists the others who can come).
+export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm" | "suggest";
 export type WhatsAppFlow = {
   step: WhatsAppFlowStep; language: "en" | "ar" | null;
   // The step to return to after the client changes language in the middle of a booking.

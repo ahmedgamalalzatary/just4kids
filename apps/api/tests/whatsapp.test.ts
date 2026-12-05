@@ -206,21 +206,16 @@ describe("WhatsApp webhook", () => {
   });
 });
 
-// Walks a client from the first message to this file's barber's start-time list (day first, then barber), using another day when the wanted time is taken.
+// Walks a client from the first message to the start-time list of a day (the barber is suggested after the address), using another day when the wanted time is taken.
 async function toTimes(phone: string, wanted?: string) {
   for (const text of ["مرحبا", "1", "1", "1", "1"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
   for (const dateChoice of ["4", "5", "6", "7"]) {
     await deliver(h.app, payload(phone, dateChoice)); await h.whatsapp.idle();
-    const barber = listOption(barberName);
-    if (!barber) throw new Error(`Barber "${barberName}" was not offered:\n${h.sent.at(-1)?.text}`);
-    await deliver(h.app, payload(phone, barber)); await h.whatsapp.idle();
     if (!wanted || timeOption(wanted)) return;
-    // Back from the start times to the barbers, then to the days.
-    for (const list of ["start-time", "barber"]) {
-      const back = listOption("Back to the previous step");
-      if (!back) throw new Error(`No back option on the ${list} list:\n${h.sent.at(-1)?.text}`);
-      await deliver(h.app, payload(phone, back)); await h.whatsapp.idle();
-    }
+    // Back from the start times to the days.
+    const back = listOption("Back to the previous step");
+    if (!back) throw new Error(`No back option on the start-time list:\n${h.sent.at(-1)?.text}`);
+    await deliver(h.app, payload(phone, back)); await h.whatsapp.idle();
   }
   throw new Error(`Time "${wanted}" was not offered on any date.`);
 }
@@ -234,6 +229,13 @@ async function toConfirm(phone: string, time = nextWindow(), extra = "7") {
   if (!chosen) throw new Error(`Time "${time}" was not offered. Last message:\n${h.sent.at(-1)?.text}`);
   for (const text of [chosen, extra, "1", areaName]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
   await deliver(h.app, payload(phone, "floor 2 gate B house 12 blue number 123 block 3 street 5 https://www.google.com/maps?q=29.3,48.0")); await h.whatsapp.idle();
+  await acceptSuggestion(phone);
+}
+// After the address, this file's barber is suggested; the client accepts.
+async function acceptSuggestion(phone: string) {
+  const suggested = listOption(`OK, book with ${barberName}`) ?? listOption(`موافق، الحجز مع ${barberName}`);
+  if (!suggested) throw new Error(`Barber "${barberName}" was not suggested:\n${h.sent.at(-1)?.text}`);
+  await deliver(h.app, payload(phone, suggested)); await h.whatsapp.idle();
 }
 // Every test books its own window, because they all share one barber and date.
 let windowHour = 5;
@@ -508,6 +510,7 @@ describe("staff approval", () => {
     for (const text of [timeOption(time)!, "7", "2", areaName]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
     h.answer({ reply: "", value: { wing: "B", floor: "3", room: "7" }, forward: null });
     await deliver(h.app, payload(phone, "wing B floor 3 room 7")); await h.whatsapp.idle();
+    await acceptSuggestion(phone);
     await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
     const { requests: [request] } = await stored(phone);
     expect(request!.details).toMatchObject({ visitType: "hospital", hospital: { wing: "B", floor: "3", room: "7" }, address: { block: ADDRESS_NOT_PROVIDED, street: ADDRESS_NOT_PROVIDED, houseNumber: ADDRESS_NOT_PROVIDED, mapsUrl: null } });
@@ -889,23 +892,29 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     expect((await stored(phone)).requests.at(-1)!.status).toBe("pending");
   });
 
-  it("sends the chosen barber's photo, then the start times", async () => {
+  it("sends the suggested barber's photo, then the suggestion", async () => {
     const { phone, chatId } = client();
     mkdirSync(join(uploadsDir, "employee-photos"), { recursive: true });
     writeFileSync(join(uploadsDir, "employee-photos", `${barberId}.jpg`), Buffer.from("photo-bytes"));
     await connection.db.update(employees).set({ photoUpdatedAt: new Date() }).where(eq(employees.accountId, barberId));
+    /** From the first message to the barber suggested after the address. */
+    const toSuggestion = async (who: string) => {
+      const time = nextWindow();
+      await toTimes(who, time);
+      for (const text of [timeOption(time)!, "7", "1", areaName, "block 3, street 5, house 12"]) { await deliver(h.app, payload(who, text)); await h.whatsapp.idle(); }
+    };
     try {
-      await toTimes(phone);
+      await toSuggestion(phone);
       const photo = h.sent.findIndex(message => message.image);
       expect(h.sent[photo]).toMatchObject({ chatId, text: `💈 ${barberName}`, image: { mimetype: "image/jpeg", size: 11 } });
-      expect(h.sent[photo + 1]!.text).toMatch(/^⏰ Available start times on /);
-      // A photo removed from the folder is skipped, and the start times still go out.
+      expect(h.sent[photo + 1]!.text).toMatch(new RegExp(`^💈 We suggest \\*${barberName}\\* for your visit\\.\\n\\n1\\. OK, book with ${barberName}\\n2\\. Back to the previous step`));
+      // A photo removed from the folder is skipped, and the suggestion still goes out.
       h.sent.length = 0;
       rmSync(join(uploadsDir, "employee-photos", `${barberId}.jpg`));
       const other = client();
-      await toTimes(other.phone);
+      await toSuggestion(other.phone);
       expect(h.sent.some(message => message.image && message.chatId === other.chatId)).toBe(false);
-      expect(h.sent.at(-1)!.text).toMatch(/^⏰ Available start times on /);
+      expect(h.sent.at(-1)!.text).toMatch(/^💈 We suggest /);
     } finally {
       await connection.db.update(employees).set({ photoUpdatedAt: null }).where(eq(employees.accountId, barberId));
     }

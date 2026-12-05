@@ -267,8 +267,10 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
       await repository.resumeConversation(id, now());
     }
     const [options, system] = await Promise.all([repository.options(), systemSettings()]), today = now();
+    const barberIds = options.barbers.map(barber => barber.id), days = bookingDays(today);
+    const [travelSettings, travelDays, favoriteBarberId] = await Promise.all([repository.travelSettings(), repository.dayVisits(barberIds, days), repository.favoriteBarber(conversation.phone)]);
     const context: FlowContext = {
-      ...options, now: today, visit: { lengths: system.visitLengths, defaultMinutes: system.defaultVisitMinutes, extraMinutes: system.extraServiceMinutes }, free: await repository.freeHours(options.barbers.map(barber => barber.id), bookingDays(today)),
+      ...options, now: today, travel: { settings: travelSettings, days: travelDays }, favoriteBarberId, visit: { lengths: system.visitLengths, defaultMinutes: system.defaultVisitMinutes, extraMinutes: system.extraServiceMinutes }, free: await repository.freeHours(options.barbers.map(barber => barber.id), bookingDays(today)),
       savedAddress: savedHomeAddress(await repository.reservationAddresses(conversation.phone), options.areas),
       reservations: await repository.openReservations(id, conversation.phone, today),
     };
