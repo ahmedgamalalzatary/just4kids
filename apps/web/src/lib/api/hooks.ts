@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BarberLocation, BookingWithClientCreate } from "@just4kids/contracts";
+import type { BarberLocation, BookingWithClientCreate, SettingsResponse, SettingsUpdate } from "@just4kids/contracts";
 import type { ClientLookup } from "./types";
 import type {
   AreaCreate, AreaUpdate,
@@ -34,7 +34,18 @@ export const keys = {
   bookingList: (offset: number) => ["bookings", "list", offset] as const,
   booking: (id: string) => ["bookings", id] as const,
   reports: ["reports"] as const,
+  settings: ["settings"] as const,
 };
+
+// Settings -------------------------------------------------------------------
+
+export function useSettings() {
+  return useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => apiRequest<SettingsResponse>("/settings", { signal }) });
+}
+
+export function useUpdateSettings() {
+  return useApiMutation((input: SettingsUpdate, csrfToken) => apiRequest<SettingsResponse>("/settings", { method: "PUT", body: input, csrfToken }), { invalidate: () => [keys.settings] });
+}
 
 const PAGE_SIZE = 20;
 export { PAGE_SIZE };

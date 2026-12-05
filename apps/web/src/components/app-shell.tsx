@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, CalendarDays, CalendarPlus, ChartColumn, ChartPie, ClipboardList, Coins, House, LocateFixed, LogOut, MapPin, Menu, Scissors, Store, UserRound, Users, type LucideIcon } from "lucide-react";
+import { CalendarClock, CalendarDays, CalendarPlus, ChartColumn, ChartPie, ClipboardList, Coins, House, LocateFixed, LogOut, MapPin, Menu, Scissors, Settings, Store, UserRound, Users, type LucideIcon } from "lucide-react";
 import { Wordmark } from "@/components/brand";
 import { LocationGate } from "@/components/location-gate";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -25,7 +25,7 @@ const home: NavItem = { href: "/", label: "Home", icon: House };
 const adminNav: NavGroup[] = [
   { items: [home, { href: "/bookings", label: "Reservation dispatch", icon: CalendarDays }] },
   { label: "Barbers", items: [{ href: "/employees", label: "Barbers and working hours", icon: Scissors }, { href: "/bookings/new", label: "Book a barber", icon: CalendarPlus }, { href: "/locations", label: "Live location", icon: LocateFixed }] },
-  { label: "System", items: [{ href: "/clients", label: "Clients", icon: Users }, { href: "/areas", label: "Areas", icon: MapPin }, { href: "/branches", label: "Branches", icon: Store }, { href: "/salon", label: "Salon work", icon: Coins }, { href: "/collections", label: "Barber collections", icon: Coins }] },
+  { label: "System", items: [{ href: "/clients", label: "Clients", icon: Users }, { href: "/areas", label: "Areas", icon: MapPin }, { href: "/branches", label: "Branches", icon: Store }, { href: "/salon", label: "Salon work", icon: Coins }, { href: "/collections", label: "Barber collections", icon: Coins }, { href: "/settings", label: "Settings", icon: Settings }] },
   { label: "Reports", items: [{ href: "/reports", label: "Reports", icon: ChartColumn }, { href: "/reports/salon", label: "Salon report", icon: ChartPie }, { href: "/reports/comprehensive", label: "Combined report", icon: ClipboardList }] },
 ];
 

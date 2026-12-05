@@ -110,6 +110,7 @@ Other rules:
 | Situation | What happens |
 | --- | --- |
 | A client asks to change or cancel | The AI's menu sends their message to staff as written; staff make the change in the dashboard |
+| A client confirms cancelling a reservation or a waiting request (decided 2026-12-05) | It is cancelled at once, the client is told, and staff get an alert that needs no action. Within the dashboard's "late cancellation hours" (Settings) before the reservation, it goes to staff for `yes` / `no` instead; empty hours means always at once |
 | A question the service text does not answer (prices, status, arrival time, complaints) | The AI says staff will be told and forwards a summary |
 | Staff reply from the phone holding the business number | The AI stops for that client until staff send `ai on +<number>` from the staff number |
 

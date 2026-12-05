@@ -8,7 +8,7 @@ import type { createVisitService } from "../bookings/visit.service.js";
 import { AiRefusedError } from "./ai.js";
 import type { Ai, ChatMessage } from "./ai.js";
 import { advance, barberName, bookingDays, clientAddressChanged, clientAddressRefused, clientApproved, clientCancelled, clientCancelRefused, clientRejected, extraReservationNote, IDLE_RESET_MS, reminder, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_MS, UNFINISHED_BOOKING_TEXT } from "./flow.js";
-import type { FlowContext } from "./flow.js";
+import type { FlowContext, StaffNotice, Turn } from "./flow.js";
 import { addressCreateSchema } from "@just4kids/contracts";
 import { addressHelp, aiFailureMessage, hospitalNote, parseStaffAddress, parseStaffCommand, staffHelp, staffMessage } from "./messages.js";
 import type { OpenWa, Photo } from "./openwa.js";
@@ -29,7 +29,7 @@ const REMINDER_TIME = "08:00";
 const STAFF_REMINDER_MS = 30 * 60_000;
 const STAFF_REMINDERS = 3;
 
-export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>) {
+export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>, lateCancellationHours: () => Promise<number | null>) {
   const staffChatId = (phone: string) => `${phone.slice(1)}@c.us`;
   const staffChatIds = settings.staffPhones.map(staffChatId);
   /** The other staff numbers, told about a decision one of them made. */
@@ -63,6 +63,36 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
     if (!inbound.length) return;
     const conversation = (await repository.conversation(id))!;
     await repository.giveUp(id, inbound.map(message => message.id), `No AI answer: ${reason}`, aiFailureMessage(conversation.phone, reason, inbound.map(message => message.body)), staffChatIds, now());
+  }
+
+  /**
+   * Cancels at once what the client confirmed cancelling, unless the reservation starts within the dashboard's late cancellation hours:
+   * the reservation or the waiting request is cancelled with the turn, the client is told it is cancelled, and staff get an alert only.
+   * False when it was not done (inside the hours, decided meanwhile, or the reservation can no longer be cancelled): staff decide it as before.
+   */
+  async function cancelAtOnce(conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn & { staff: Extract<StaffNotice, { type: "cancel" }> }, earlierRequests: number[]) {
+    const { reservation, language } = turn.staff;
+    const late = await lateCancellationHours();
+    if (late !== null && Date.parse(`${reservation.date}T${reservation.startTime}:00+03:00`) - now().getTime() <= late * 3_600_000) return false;
+    let bookingId = reservation.kind === "booking" ? reservation.id : null, waiting: number | null = null;
+    if (reservation.kind === "request") {
+      const target = await repository.requestForDecision(reservation.number);
+      if (target?.request.status === "pending") waiting = reservation.number;
+      else if (target?.request.status === "approved" && target.request.bookingId) bookingId = target.request.bookingId;
+      else return false;
+    }
+    const automatic: Turn = { ...turn, reply: clientCancelled(language, reservation), staff: { ...turn.staff, automatic: { bookingId, waiting } } };
+    const commit = (transaction: Transaction) => repository.commitTurnIn(transaction, conversation, inboundId, automatic, staffChatIds, earlierRequests, now());
+    if (!bookingId) return repository.inTransaction(commit);
+    const administrator = await repository.administrator();
+    if (!administrator) return false;
+    try {
+      await visits.cancelForClient(bookingId, administrator, "Cancelled by the client on WhatsApp", commit);
+      return true;
+    } catch (error) {
+      if (error instanceof TransactionRollbackError || error instanceof HttpError) return false;
+      throw error;
+    }
   }
 
   /** Cancels what the client asked to cancel: the reservation, or the request staff had not decided yet. */
@@ -255,7 +285,8 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
           ];
           return ai.interpret(messages);
         });
-        await repository.commitTurn(conversation, message.id, turn, staffChatIds, requests, now());
+        const cancelled = turn.staff?.type === "cancel" && await cancelAtOnce(conversation, message.id, { ...turn, staff: turn.staff }, requests);
+        if (!cancelled) await repository.commitTurn(conversation, message.id, turn, staffChatIds, requests, now());
         flow = turn.state;
       } catch (error) {
         console.error(`WhatsApp AI answer failed for conversation ${id}: ${error instanceof Error ? error.message : "unknown error"}`);

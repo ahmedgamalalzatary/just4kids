@@ -10,3 +10,4 @@ export * from "./salon.js";
 export * from "./collections.js";
 export * from "./whatsapp.js";
 export * from "./locations.js";
+export * from "./settings.js";

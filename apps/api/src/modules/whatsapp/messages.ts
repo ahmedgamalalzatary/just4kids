@@ -30,7 +30,9 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
   if (notice.type === "cancel") {
     const { reservation } = notice;
     const which = reservation.kind === "booking" ? reservation.reference : `طلب واتساب #${reservation.number} (لم تتم الموافقة عليه بعد)`;
-    return [`طلب إلغاء حجز من واتساب #${requestNumber}`, `العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${reservation.startTime} - ${reservation.endTime}`, "", `لإلغاء الحجز: yes ${requestNumber}`, `للرفض والتواصل مع العميل: no ${requestNumber} <السبب>`].join("\n");
+    const lines = [`العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${reservation.startTime} - ${reservation.endTime}`];
+    if (notice.automatic) return [`تم إلغاء حجز تلقائياً من واتساب #${requestNumber}`, ...lines, "", "لا يلزم أي إجراء."].join("\n");
+    return [`طلب إلغاء حجز من واتساب #${requestNumber}`, ...lines, "", `لإلغاء الحجز: yes ${requestNumber}`, `للرفض والتواصل مع العميل: no ${requestNumber} <السبب>`].join("\n");
   }
   if (notice.type === "change" && notice.reservation) {
     const { reservation } = notice;

@@ -24,7 +24,8 @@ export type SavedAddress = { area: { id: string; name: string }; address: WhatsA
 export type FlowContext = { barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[] };
 export type StaffNotice =
   | { type: "new_request"; details: WhatsAppRequestDetails }
-  | { type: "cancel"; reservation: WhatsAppReservation; language: "en" | "ar" | null }
+  // automatic: set by the service when the cancellation is done at once (outside the late cancellation hours): the reservation it cancels, or the waiting request.
+  | { type: "cancel"; reservation: WhatsAppReservation; language: "en" | "ar" | null; automatic?: { bookingId: string | null; waiting: number | null } }
   | { type: "change"; text: string; reservation?: WhatsAppReservation }
   | { type: "forward"; summary: string }
   // previous: the reservation's address now, filled in when the request is stored.

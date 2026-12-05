@@ -235,44 +235,56 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
     },
     /** Saves one client message's outcome atomically: the flow, the request, the staff message (sent first), and the client reply. */
     async commitTurn(conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn, staffChatIds: string[], earlierRequests: number[], now: Date) {
-      return db.transaction(async transaction => {
-        const answered = await transaction.update(whatsappMessages).set({ status: "done", completedAt: now })
-          .where(and(eq(whatsappMessages.id, inboundId), eq(whatsappMessages.status, "pending")));
-        // Another worker answered this message first.
-        if (affected(answered) !== 1) transaction.rollback();
-        await transaction.update(whatsappConversations).set({ flow: turn.state, updatedAt: now }).where(eq(whatsappConversations.id, conversation.id));
-        const turnId = randomUUID();
-        const outbound = { conversationId: conversation.id, direction: "outbound" as const, status: "pending" as const, turnId, createdAt: now };
-        if (turn.staff) {
-          let action: WhatsAppStaffAction, requestNumber: number | null = null, notice = turn.staff;
-          if (turn.staff.type === "new_request") {
-            const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: turn.staff.details, createdAt: now }).$returningId();
-            requestNumber = created!.number;
-            action = { ...turn.staff.details, type: "new_request", requestNumber };
-          } else if (turn.staff.type === "cancel") {
-            const { reservation, language } = turn.staff;
-            const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: { type: "cancel", reservation, language }, createdAt: now }).$returningId();
-            requestNumber = created!.number;
-            action = { type: "cancel", requestNumber, reservation };
-          } else if (turn.staff.type === "address_change") {
-            const { reservation, area, address, language } = turn.staff;
-            const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: { type: "address", reservation, areaId: area.id, area: area.name, address, language }, createdAt: now }).$returningId();
-            requestNumber = created!.number;
-            action = { type: "address_change", requestNumber, reservation, area: area.name, address };
-            // Staff see the address the reservation has now beside the new one.
-            if (reservation.kind === "booking") {
-              const [booking] = await transaction.select({ address: bookings.addressSnapshot }).from(bookings).where(eq(bookings.id, reservation.id));
-              notice = { ...turn.staff, previous: booking ? asFlowAddress(booking.address) : null };
-            } else {
-              const [request] = await transaction.select({ details: whatsappRequests.details }).from(whatsappRequests).where(eq(whatsappRequests.number, reservation.number));
-              notice = { ...turn.staff, previous: request && !request.details.type ? { area: request.details.area, address: request.details.address } : null };
-            }
-          } else action = turn.staff;
-          await transaction.insert(whatsappMessages).values(staffChatIds.map(chatId => ({ ...outbound, audience: "staff" as const, body: staffMessage(notice, conversation.phone, requestNumber, earlierRequests), idempotencyKey: `j4k-${randomUUID()}`, chatId, action, requestNumber })));
-        }
-        if (turn.image) await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.image.caption, media: turn.image.media, mediaBarberId: turn.image.barberId ?? null, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
-        await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.reply, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
-      }).then(() => true, (error: unknown) => { if (error instanceof TransactionRollbackError) return false; throw error; });
+      return db.transaction(transaction => this.commitTurnIn(transaction, conversation, inboundId, turn, staffChatIds, earlierRequests, now))
+        .then(() => true, (error: unknown) => { if (error instanceof TransactionRollbackError) return false; throw error; });
+    },
+    /**
+     * commitTurn inside a transaction the caller owns (a reservation's cancellation), rolling it back when another worker answered first.
+     * An automatic cancellation is stored as already approved, and the request it cancels at once is marked cancelled.
+     */
+    async commitTurnIn(transaction: Transaction, conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn, staffChatIds: string[], earlierRequests: number[], now: Date) {
+      const answered = await transaction.update(whatsappMessages).set({ status: "done", completedAt: now })
+        .where(and(eq(whatsappMessages.id, inboundId), eq(whatsappMessages.status, "pending")));
+      // Another worker answered this message first.
+      if (affected(answered) !== 1) transaction.rollback();
+      await transaction.update(whatsappConversations).set({ flow: turn.state, updatedAt: now }).where(eq(whatsappConversations.id, conversation.id));
+      const turnId = randomUUID();
+      const outbound = { conversationId: conversation.id, direction: "outbound" as const, status: "pending" as const, turnId, createdAt: now };
+      if (turn.staff) {
+        let action: WhatsAppStaffAction, requestNumber: number | null = null, notice = turn.staff;
+        if (turn.staff.type === "new_request") {
+          const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: turn.staff.details, createdAt: now }).$returningId();
+          requestNumber = created!.number;
+          action = { ...turn.staff.details, type: "new_request", requestNumber };
+        } else if (turn.staff.type === "cancel") {
+          const { reservation, language, automatic } = turn.staff;
+          const decided = automatic ? { status: "approved" as const, bookingId: automatic.bookingId, decidedAt: now } : {};
+          const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: { type: "cancel", reservation, language }, ...decided, createdAt: now }).$returningId();
+          requestNumber = created!.number;
+          if (automatic?.waiting) {
+            const cancelled = await transaction.update(whatsappRequests).set({ status: "cancelled", decidedAt: now }).where(and(eq(whatsappRequests.number, automatic.waiting), eq(whatsappRequests.status, "pending")));
+            // Staff decided the request first.
+            if (affected(cancelled) !== 1) transaction.rollback();
+          }
+          action = { type: "cancel", requestNumber, reservation };
+        } else if (turn.staff.type === "address_change") {
+          const { reservation, area, address, language } = turn.staff;
+          const [created] = await transaction.insert(whatsappRequests).values({ conversationId: conversation.id, details: { type: "address", reservation, areaId: area.id, area: area.name, address, language }, createdAt: now }).$returningId();
+          requestNumber = created!.number;
+          action = { type: "address_change", requestNumber, reservation, area: area.name, address };
+          // Staff see the address the reservation has now beside the new one.
+          if (reservation.kind === "booking") {
+            const [booking] = await transaction.select({ address: bookings.addressSnapshot }).from(bookings).where(eq(bookings.id, reservation.id));
+            notice = { ...turn.staff, previous: booking ? asFlowAddress(booking.address) : null };
+          } else {
+            const [request] = await transaction.select({ details: whatsappRequests.details }).from(whatsappRequests).where(eq(whatsappRequests.number, reservation.number));
+            notice = { ...turn.staff, previous: request && !request.details.type ? { area: request.details.area, address: request.details.address } : null };
+          }
+        } else action = turn.staff;
+        await transaction.insert(whatsappMessages).values(staffChatIds.map(chatId => ({ ...outbound, audience: "staff" as const, body: staffMessage(notice, conversation.phone, requestNumber, earlierRequests), idempotencyKey: `j4k-${randomUUID()}`, chatId, action, requestNumber })));
+      }
+      if (turn.image) await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.image.caption, media: turn.image.media, mediaBarberId: turn.image.barberId ?? null, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
+      await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.reply, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
     },
     /** Answers a message without changing a client's flow: a staff command's reply, or a client message while staff handle the chat. */
     async answerPlainly(conversation: { id: string; chatId: string }, inboundId: number, reply: string | null, now: Date, audience: "client" | "staff" = "staff") {

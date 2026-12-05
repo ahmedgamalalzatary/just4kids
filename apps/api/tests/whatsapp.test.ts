@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "@just4kids/db";
 import { ADDRESS_NOT_PROVIDED } from "@just4kids/contracts";
 import type { WhatsAppRequestDetails } from "@just4kids/db/schema";
-import { accounts, areas, bookingRevisions, bookingVisitEvents, branches, bookings, clientAddresses, clients, employeeWorkDays, employeeWorkIntervals, employees, whatsappConversations, whatsappMessages, whatsappRequests } from "@just4kids/db/schema";
+import { accounts, appSettings, areas, bookingRevisions, bookingVisitEvents, branches, bookings, clientAddresses, clients, employeeWorkDays, employeeWorkIntervals, employees, whatsappConversations, whatsappMessages, whatsappRequests } from "@just4kids/db/schema";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/modules/auth/index.js";
 import { apiEnvSchema } from "../src/configs/env.js";
@@ -113,7 +113,8 @@ beforeAll(async () => {
 });
 let h: ReturnType<typeof harness>;
 // Workers pick up every due conversation, so no test may inherit another test's unfinished work (test database only).
-beforeEach(async () => { await connection.db.update(whatsappMessages).set({ status: "failed" }).where(eq(whatsappMessages.status, "pending")); h = harness(); });
+// Empty settings: every client cancellation is automatic unless a test sets the late cancellation hours.
+beforeEach(async () => { await connection.db.update(whatsappMessages).set({ status: "failed" }).where(eq(whatsappMessages.status, "pending")); await connection.db.delete(appSettings); h = harness(); });
 afterAll(async () => {
   phones.push(staff);
   // Other test files count barbers and accounts, so this file's own rows must not outlive it.
@@ -630,6 +631,8 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
   }
   const bookingStatus = async (id: string) => (await connection.db.select({ status: bookings.visitStatus }).from(bookings).where(eq(bookings.id, id)))[0]!.status;
   const to = (chatId: string) => h.sent.filter(message => message.chatId === chatId);
+  /** Cancellations this close to the reservation go to staff instead of happening at once. */
+  const lateHours = (hours: number) => connection.db.insert(appSettings).values({ id: "main", lateCancellationHours: hours, updatedAt: new Date() });
 
   it("reminds the client at 8am on the reservation day, once, asking to confirm or cancel", async () => {
     const { chatId, day } = await approved();
@@ -672,7 +675,8 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     expect(h.sent.at(-1)!.text).toContain("You have no upcoming reservation. Would you like to book one?");
   });
 
-  it("cancels the reservation once staff approve the client's cancellation", async () => {
+  it("cancels the reservation once staff approve a cancellation inside the late cancellation hours", async () => {
+    await lateHours(6);
     const { phone, chatId, booking } = await reminded();
     h.sent.length = 0;
     await send(phone, "2");
@@ -696,6 +700,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
   });
 
   it("keeps the reservation when staff refuse, and tells the client staff will contact them", async () => {
+    await lateHours(6);
     const { phone, chatId, booking } = await reminded();
     await send(phone, "2");
     const cancel = (await stored(phone)).requests.at(-1)!;
@@ -707,7 +712,9 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
   });
 
   it("cancels the reservation with option 4 once the client is sure and staff approve", async () => {
-    const { phone, booking } = await approved();
+    await lateHours(6);
+    const { phone, booking, day } = await approved();
+    h.at(kuwait(day, "09:00"));
     await send(phone, "hi", "1", "4");
     expect(h.sent.at(-1)!.text).toMatch(/^❓ Are you sure you want to cancel this reservation\?\n📅 .+\n\n1\. Yes, cancel it\n2\. No, keep it\n\nPlease choose the right number\.$/);
     h.sent.length = 0;
@@ -719,6 +726,67 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     expect(await bookingStatus(booking.id)).toBe("cancelled");
   });
 
+  it("cancels at once when the late cancellation hours are empty, and only alerts staff", async () => {
+    const { phone, chatId, booking } = await reminded();
+    h.sent.length = 0;
+    await send(phone, "2");
+    expect(await bookingStatus(booking.id)).toBe("cancelled");
+    const cancel = (await stored(phone)).requests.at(-1)!;
+    expect(cancel).toMatchObject({ status: "approved", bookingId: booking.id, details: { type: "cancel", reservation: { kind: "booking", id: booking.id } } });
+    expect(cancel.decidedAt).not.toBeNull();
+    const toStaff = to(staffChat);
+    expect(toStaff).toHaveLength(1);
+    expect(toStaff[0]!.text).toContain(`تم إلغاء حجز تلقائياً من واتساب #${cancel.number}`);
+    expect(toStaff[0]!.text).toContain(`الحجز: ${booking.reference}`);
+    expect(toStaff[0]!.text).toContain("لا يلزم أي إجراء.");
+    expect(toStaff[0]!.text).not.toContain("yes ");
+    expect(to(chatId).map(message => message.text)).toEqual([expect.stringMatching(/^✅ Your reservation was cancelled\.\n📅 .+ · 12:00 - 13:00/)]);
+    // The decision is already made, so staff cannot act on it any more.
+    h.sent.length = 0;
+    await fromStaff(`no ${cancel.number}`);
+    expect(h.sent.at(-1)!.text).toBe(`Request #${cancel.number} was already approved.`);
+    expect(await bookingStatus(booking.id)).toBe("cancelled");
+  });
+
+  it("cancels at once outside the late cancellation hours, with option 4", async () => {
+    await lateHours(6);
+    const { phone, chatId, booking, day } = await approved();
+    h.at(kuwait(day, "05:59"));
+    await send(phone, "hi", "1", "4");
+    h.sent.length = 0;
+    await send(phone, "1");
+    expect(await bookingStatus(booking.id)).toBe("cancelled");
+    expect((await stored(phone)).requests.at(-1)!.status).toBe("approved");
+    expect(to(staffChat)[0]!.text).toContain("تم إلغاء حجز تلقائياً من واتساب");
+    expect(to(chatId).at(-1)!.text).toMatch(/^✅ Your reservation was cancelled\./);
+  });
+
+  it("sends a cancellation exactly at the late cancellation hours to staff", async () => {
+    await lateHours(6);
+    const { phone, booking, day } = await approved();
+    h.at(kuwait(day, "06:00"));
+    await send(phone, "hi", "1", "4", "1");
+    expect(await bookingStatus(booking.id)).toBe("booked");
+    expect((await stored(phone)).requests.at(-1)!.status).toBe("pending");
+    expect(h.sent.at(-1)!.text).toBe("✅ Your cancellation request was sent to our team. We will tell you once it is cancelled.");
+  });
+
+  it("cancels a request staff have not decided yet at once", async () => {
+    const { phone, chatId } = client();
+    const number = await confirmed(phone);
+    await send(phone, "hi", "1", "4");
+    h.sent.length = 0;
+    await send(phone, "1");
+    const requests = (await stored(phone)).requests;
+    expect(requests.find(item => item.number === number)!.status).toBe("cancelled");
+    expect(requests.at(-1)).toMatchObject({ status: "approved", bookingId: null, details: { type: "cancel", reservation: { kind: "request", number } } });
+    expect(to(staffChat)[0]!.text).toContain(`الحجز: طلب واتساب #${number}`);
+    expect(to(chatId).at(-1)!.text).toMatch(/^✅ Your reservation was cancelled\./);
+    h.sent.length = 0;
+    await fromStaff(`yes ${number}`);
+    expect(h.sent.at(-1)!.text).toBe(`Request #${number} was already cancelled.`);
+  });
+
   it("refuses a new booking while a reservation or a request is upcoming", async () => {
     const { phone } = client();
     await confirmed(phone);
@@ -728,6 +796,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
   });
 
   it("refuses an address change for a cancellation", async () => {
+    await lateHours(6);
     const { phone } = await reminded();
     await send(phone, "2");
     const cancel = (await stored(phone)).requests.at(-1)!;
