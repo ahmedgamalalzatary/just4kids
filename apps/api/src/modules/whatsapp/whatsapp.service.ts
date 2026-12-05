@@ -10,6 +10,7 @@ import type { Ai, ChatMessage } from "./ai.js";
 import { advance, barberName, bookingDays, clientAddressChanged, clientAddressRefused, clientApproved, clientCancelled, clientCancelRefused, clientRejected, extraReservationNote, IDLE_RESET_MS, reminder, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_MS, UNFINISHED_BOOKING_TEXT } from "./flow.js";
 import type { FlowContext, StaffNotice, Turn } from "./flow.js";
 import { addressCreateSchema } from "@just4kids/contracts";
+import type { SettingsResponse } from "@just4kids/contracts";
 import { addressHelp, aiFailureMessage, hospitalNote, parseStaffAddress, parseStaffCommand, staffHelp, staffMessage } from "./messages.js";
 import type { OpenWa, Photo } from "./openwa.js";
 import type { WhatsAppRepository } from "./whatsapp.repository.js";
@@ -29,7 +30,7 @@ const REMINDER_TIME = "08:00";
 const STAFF_REMINDER_MS = 30 * 60_000;
 const STAFF_REMINDERS = 3;
 
-export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>, lateCancellationHours: () => Promise<number | null>) {
+export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>, systemSettings: () => Promise<SettingsResponse>) {
   const staffChatId = (phone: string) => `${phone.slice(1)}@c.us`;
   const staffChatIds = settings.staffPhones.map(staffChatId);
   /** The other staff numbers, told about a decision one of them made. */
@@ -72,7 +73,7 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
    */
   async function cancelAtOnce(conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn & { staff: Extract<StaffNotice, { type: "cancel" }> }, earlierRequests: number[]) {
     const { reservation, language } = turn.staff;
-    const late = await lateCancellationHours();
+    const late = (await systemSettings()).lateCancellationHours;
     if (late !== null && Date.parse(`${reservation.date}T${reservation.startTime}:00+03:00`) - now().getTime() <= late * 3_600_000) return false;
     let bookingId = reservation.kind === "booking" ? reservation.id : null, waiting: number | null = null;
     if (reservation.kind === "request") {
@@ -263,9 +264,9 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
       }
       await repository.resumeConversation(id, now());
     }
-    const options = await repository.options(), today = now();
+    const [options, system] = await Promise.all([repository.options(), systemSettings()]), today = now();
     const context: FlowContext = {
-      ...options, now: today, free: await repository.freeHours(options.barbers.map(barber => barber.id), bookingDays(today)),
+      ...options, now: today, visit: { lengths: system.visitLengths, defaultMinutes: system.defaultVisitMinutes, extraMinutes: system.extraServiceMinutes }, free: await repository.freeHours(options.barbers.map(barber => barber.id), bookingDays(today)),
       savedAddress: savedHomeAddress(await repository.reservationAddresses(conversation.phone), options.areas),
       reservations: await repository.openReservations(id, conversation.phone, today),
     };

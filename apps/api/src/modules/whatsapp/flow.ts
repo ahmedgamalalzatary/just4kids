@@ -21,7 +21,11 @@ const branchLocation = (name: string) => BRANCH_LOCATIONS.find(branch => branch.
 export type SavedAddress = { area: { id: string; name: string }; address: WhatsAppAddress };
 // reservations: the client's upcoming reservations and undecided requests; while there is one, no new booking can be made.
 // photo: true when the barber has a dashboard photo, sent to the client who chooses them.
-export type FlowContext = { barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[] };
+// visit: the dashboard's visit lengths (minutes per number of children, the length for other counts, and an extra service's);
+// none means today's defaults. WhatsApp offers whole hours, so minutes are rounded up (this might need a change later).
+export type VisitLengths = { lengths: { children: number; minutes: number }[]; defaultMinutes: number; extraMinutes: number };
+export const DEFAULT_VISIT: VisitLengths = { lengths: [{ children: 1, minutes: 60 }, { children: 2, minutes: 120 }, { children: 3, minutes: 120 }], defaultMinutes: 60, extraMinutes: 60 };
+export type FlowContext = { visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[] };
 export type StaffNotice =
   | { type: "new_request"; details: WhatsAppRequestDetails }
   // automatic: set by the service when the cancellation is done at once (outside the late cancellation hours): the reservation it cancels, or the waiting request.
@@ -57,7 +61,7 @@ const copy = {
     time: (date: string) => `⏰ Available start times on ${date}:`,
     am: "am", pm: "pm", noon: "pm",
     noDates: "⚠️ No barber has free time for this visit in the next 7 days.", taken: "⚠️ That time is no longer free. Please choose again.",
-    extra: "💅 Any extra service? It adds one hour to the visit.", noExtra: "No service", extraLine: "💅 Extra service:",
+    extra: (hours: number) => `💅 Any extra service? It adds ${hours === 1 ? "one hour" : `${hours} hours`} to the visit.`, noExtra: "No service", extraLine: "💅 Extra service:",
     extraNoFit: "⚠️ An extra service does not fit at this time: the barber is not free for the extra hour. Choose \"No service\" or go back to pick another time.",
     visitType: "🏠 Is this visit at home or in a hospital?", home: "Home", hospital: "Hospital",
     savedAddress: "📍 Is this location correct?", savedYes: "Yes", savedNo: "No",
@@ -99,7 +103,7 @@ const copy = {
     time: (date: string) => `⏰ أوقات البدء المتاحة يوم ${date}:`,
     am: "صباحاً", pm: "مساءً", noon: "ظهراً",
     noDates: "⚠️ لا يوجد حلاق متاح لهذه الزيارة خلال الأيام السبعة القادمة.", taken: "⚠️ هذا الوقت لم يعد متاحاً. اختر مرة أخرى.",
-    extra: "💅 هل تريد خدمة إضافية؟ تضيف ساعة إلى مدة الزيارة.", noExtra: "بدون خدمة", extraLine: "💅 خدمة إضافية:",
+    extra: (hours: number) => `💅 هل تريد خدمة إضافية؟ تضيف ${hours === 1 ? "ساعة" : hours === 2 ? "ساعتين" : `${hours} ساعات`} إلى مدة الزيارة.`, noExtra: "بدون خدمة", extraLine: "💅 خدمة إضافية:",
     extraNoFit: "⚠️ لا يمكن إضافة خدمة في هذا الوقت: الحلاق غير متاح في الساعة الإضافية. اختر \"بدون خدمة\" أو ارجع لاختيار وقت آخر.",
     visitType: "🏠 هل الزيارة في المنزل أم في المستشفى؟", home: "المنزل", hospital: "المستشفى",
     savedAddress: "📍 هل هذا الموقع صحيح؟", savedYes: "نعم", savedNo: "لا",
@@ -166,11 +170,16 @@ function hourLabel(time: string, language: Language) {
   return `${hour % 12 || 12} ${hour === 12 ? text.noon : hour < 12 ? text.am : text.pm}`;
 }
 const barberFree = (barberId: string | undefined, context: FlowContext) => context.free[barberId ?? ""] ?? {};
-/** A visit is one hour, two for two or three kids; an extra service adds one more. Staff can change it in the dashboard. */
-const visitHours = (state: WhatsAppFlow) => state.children === 2 || state.children === 3 ? 2 : 1;
+/** The visit's whole hours from the dashboard's row for the number of children, or its length for other counts. Staff can change a reservation in the dashboard. */
+function visitHours(state: WhatsAppFlow, context: FlowContext) {
+  const visit = context.visit ?? DEFAULT_VISIT;
+  return Math.max(1, Math.ceil((visit.lengths.find(row => row.children === (state.children ?? 0))?.minutes ?? visit.defaultMinutes) / 60));
+}
+/** The whole hours an extra service adds. */
+const extraHours = (context: FlowContext) => Math.ceil((context.visit ?? DEFAULT_VISIT).extraMinutes / 60);
 /** The future start times of a date at which the barber (the chosen one by default) is free for the whole visit. */
 function freeStarts(state: WhatsAppFlow, context: FlowContext, date: string, barberId = state.barber?.id) {
-  const free = barberFree(barberId, context)[date] ?? [], hours = visitHours(state);
+  const free = barberFree(barberId, context)[date] ?? [], hours = visitHours(state, context);
   return free.filter(time => new Date(`${date}T${time}:00+03:00`).getTime() > context.now.getTime()
     && Array.from({ length: hours }, (_, offset) => clock(hourOf(time) + offset)).every(hour => free.includes(hour)));
 }
@@ -276,7 +285,7 @@ function stepText(state: WhatsAppFlow, context: FlowContext, language: Language)
     case "branch": return `${text.branch}\n\n${numbered(options(state, context, language))}`;
     case "date": return `${text.date}\n\n${numbered(options(state, context, language))}`;
     case "time": return `${text.time(dateLabel(state.date!, language))}\n\n${numbered(options(state, context, language))}`;
-    case "extra": return `${text.extra}\n\n${numbered(options(state, context, language))}`;
+    case "extra": return `${text.extra(extraHours(context))}\n\n${numbered(options(state, context, language))}`;
     case "visitType": return `${text.visitType}\n\n${numbered(options(state, context, language))}`;
     case "savedAddress": {
       const saved = context.savedAddress!, link = saved.address.mapsUrl;
@@ -449,18 +458,19 @@ function applyChoice(state: WhatsAppFlow, choice: number, context: FlowContext):
     case "date":
       return pickDate(state, value!, context);
     case "time":
-      return freeStarts(state, context, state.date!).includes(value!) ? move({ ...state, startTime: value!, endTime: clock(hourOf(value!) + visitHours(state)) }, "extra", context) : stay(state, context, copy[language].taken);
+      return freeStarts(state, context, state.date!).includes(value!) ? move({ ...state, startTime: value!, endTime: clock(hourOf(value!) + visitHours(state, context)) }, "extra", context) : stay(state, context, copy[language].taken);
     case "extra": {
-      const extra = extraValues[choice - 1] ?? null, hours = visitHours(state), end = hourOf(state.startTime!) + hours;
+      const extra = extraValues[choice - 1] ?? null, hours = visitHours(state, context), end = hourOf(state.startTime!) + hours, added = extraHours(context);
       const rest = { ...state };
       delete rest.extraHourBusy;
       // A returning client is asked whether the last reservation's location is right, not home or hospital.
       const where = context.savedAddress ? "savedAddress" : "visitType";
       if (!extra) return move({ ...rest, extra, endTime: clock(end) }, where, context);
-      const busy = !(barberFree(state.barber?.id, context)[state.date!] ?? []).includes(clock(end));
-      // Two or three kids with an extra service need the third hour free; otherwise the request is still sent, flagged for staff to arrange.
-      if (busy && hours === 2) return stay(state, context, copy[language].extraNoFit);
-      return move({ ...rest, extra, endTime: clock((end + 1) % 24), ...(busy ? { extraHourBusy: true } : {}) }, where, context);
+      const free = barberFree(state.barber?.id, context)[state.date!] ?? [];
+      const busy = Array.from({ length: added }, (_, offset) => clock(end + offset)).some(hour => !free.includes(hour));
+      // A visit longer than an hour needs the extra hours free; a one-hour visit is still sent, flagged for staff to arrange.
+      if (busy && hours > 1) return stay(state, context, copy[language].extraNoFit);
+      return move({ ...rest, extra, endTime: clock((end + added) % 24), ...(busy ? { extraHourBusy: true } : {}) }, where, context);
     }
     case "visitType": {
       const visitType = choice === 1 ? "home" as const : "hospital" as const;

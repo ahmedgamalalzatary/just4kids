@@ -1,16 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SettingsPage from "@/app/(app)/settings/page";
 import { sessionKey } from "@/lib/api/session";
 
+const startRows = [{ children: 1, minutes: 60, autoApprove: false }, { children: 2, minutes: 120, autoApprove: false }];
 function mount(initial: number | null) {
-  let settings = { lateCancellationHours: initial };
+  let settings: Record<string, unknown> = { lateCancellationHours: initial, defaultVisitMinutes: 60, extraServiceMinutes: 60, visitLengths: startRows };
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === "/api/settings" && init?.method === "PUT") {
-      settings = JSON.parse(String(init.body));
+      settings = { ...settings, ...JSON.parse(String(init.body)) };
       return new Response(JSON.stringify(settings));
     }
     if (url === "/api/settings") return new Response(JSON.stringify(settings));
@@ -31,7 +32,7 @@ it("shows the saved late cancellation hours and saves a new value", async () => 
   await waitFor(() => expect(input).toHaveValue(6));
   await userEvent.clear(input);
   await userEvent.type(input, "3");
-  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save cancellation setting" }));
   await waitFor(() => expect(saved(fetch)).toEqual([{ lateCancellationHours: 3 }]));
 });
 
@@ -40,7 +41,7 @@ it("saves an empty field as empty, so every cancellation is automatic", async ()
   const input = await screen.findByLabelText(/Late cancellation hours/);
   await waitFor(() => expect(input).toHaveValue(6));
   await userEvent.clear(input);
-  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save cancellation setting" }));
   await waitFor(() => expect(saved(fetch)).toEqual([{ lateCancellationHours: null }]));
 });
 
@@ -48,7 +49,42 @@ it("refuses hours that are not a whole number from 1 to 168", async () => {
   const fetch = mount(null);
   const input = await screen.findByLabelText(/Late cancellation hours/);
   await userEvent.type(input, "200");
-  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save cancellation setting" }));
   expect(await screen.findByText("Enter a whole number of hours from 1 to 168, or leave it empty.")).toBeInTheDocument();
+  expect(saved(fetch)).toEqual([]);
+});
+
+it("edits the visit length table, the other-counts length and the extra service, and saves them together", async () => {
+  const fetch = mount(null);
+  const table = within(await screen.findByRole("table", { name: "Visit length by number of children" }));
+  expect(table.getAllByRole("row")).toHaveLength(3);
+  // Change 2 children to 2.5 hours and auto-approve 1 child.
+  await userEvent.selectOptions(table.getByLabelText("Length for 2 children"), "150");
+  await userEvent.click(table.getByRole("checkbox", { name: "Auto-approve 1 children" }));
+  // Add a row for 4 children with 3 hours, then remove the 2 children row.
+  await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+  const added = table.getAllByLabelText(/^Number of children/).at(-1)!;
+  await userEvent.clear(added);
+  await userEvent.type(added, "4");
+  await userEvent.selectOptions(table.getAllByLabelText(/^Length for/).at(-1)!, "180");
+  await userEvent.click(table.getByRole("button", { name: "Remove 2 children" }));
+  await userEvent.selectOptions(screen.getByLabelText("Other numbers of children"), "90");
+  await userEvent.selectOptions(screen.getByLabelText("Extra service adds"), "0");
+  await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
+  await waitFor(() => expect(saved(fetch)).toEqual([{
+    defaultVisitMinutes: 90, extraServiceMinutes: 0,
+    visitLengths: [{ children: 1, minutes: 60, autoApprove: true }, { children: 4, minutes: 180, autoApprove: false }],
+  }]));
+});
+
+it("refuses two rows for the same number of children", async () => {
+  const fetch = mount(null);
+  await screen.findByRole("table", { name: "Visit length by number of children" });
+  await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+  const added = screen.getAllByLabelText(/^Number of children/).at(-1)!;
+  await userEvent.clear(added);
+  await userEvent.type(added, "1");
+  await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
+  expect(await screen.findByText("Each number of children can have one row only, from 0 to 20.")).toBeInTheDocument();
   expect(saved(fetch)).toEqual([]);
 });

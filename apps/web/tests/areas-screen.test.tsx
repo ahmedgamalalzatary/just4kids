@@ -9,7 +9,7 @@ import { sessionKey } from "@/lib/api/session";
 import type { Area } from "@/lib/api/types";
 
 const id = "11111111-1111-4111-8111-111111111111";
-const area: Area = { id, name: "الفنطاس", enabled: true, createdAt: "2026-10-13T00:00:00.000Z", updatedAt: "2026-10-13T00:00:00.000Z" };
+const area: Area = { id, name: "الفنطاس", enabled: true, staffApproval: false, createdAt: "2026-10-13T00:00:00.000Z", updatedAt: "2026-10-13T00:00:00.000Z" };
 function setup() {
   let rows = [area];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,6 +44,15 @@ it("adds and renames Arabic areas and stops/reactivates them from the admin list
   await within(renamed).findByText("Stopped");
   await userEvent.click(within(renamed).getByRole("button", { name: "Activate" }));
   await within(renamed).findByText("Available");
+});
+it("turns on staff approval for an area's WhatsApp requests", async () => {
+  const { wrap, fetch } = setup(); render(wrap(<AreasScreen />));
+  const row = (await screen.findByText("الفنطاس")).closest("li")!;
+  const toggle = within(row).getByRole("switch", { name: "Always needs staff approval" });
+  expect(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  await waitFor(() => expect(fetch.mock.calls.some(([url, init]) => String(url) === `/api/areas/${id}` && init?.method === "PATCH" && init.body === JSON.stringify({ staffApproval: true }))).toBe(true));
+  await waitFor(() => expect(within(row).getByRole("switch", { name: "Always needs staff approval" })).toBeChecked());
 });
 it("sends the selected area identity with a new client's address and the session CSRF token", async () => {
   const { wrap, fetch } = setup(), saved = vi.fn();

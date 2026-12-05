@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAreas, useCreateArea, useUpdateArea } from "@/lib/api/hooks";
+import { Switch } from "@/components/ui/switch";
 import type { Area } from "@/lib/api/types";
 import { matchesSearch } from "@/lib/search";
 import { requiredText } from "@/lib/forms";
@@ -53,7 +54,11 @@ export function AreasScreen() {
           <ul className="divide-y divide-border">
             {rows.map(area => <li key={area.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0"><p className="break-words font-medium">{area.name}</p><p className="mt-1 text-sm text-muted-foreground">{area.enabled ? "Available" : "Stopped"}</p></div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm text-muted-foreground" title="WhatsApp requests here always wait for staff, even when auto-approved (not active yet)">
+                  <Switch checked={area.staffApproval} disabled={busy} aria-label="Always needs staff approval" onCheckedChange={staffApproval => update.mutate({ id: area.id, staffApproval }, { onSuccess: () => toast.success(staffApproval ? "Area needs staff approval" : "Area follows auto-approve") })} />
+                  Needs staff
+                </label>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => { setEditing(area); form.reset({ name: area.name }); create.reset(); update.reset(); }}><Pencil aria-hidden />Edit</Button>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => update.mutate({ id: area.id, enabled: !area.enabled }, { onSuccess: () => toast.success(area.enabled ? "Area stopped" : "Area activated") })}>{area.enabled ? "Stop" : "Activate"}</Button>
               </div>

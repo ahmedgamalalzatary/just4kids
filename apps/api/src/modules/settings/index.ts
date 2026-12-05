@@ -3,24 +3,32 @@ import { ZodError } from "zod";
 import { settingsResponseSchema, settingsUpdateSchema } from "@just4kids/contracts";
 import type { SettingsUpdate } from "@just4kids/contracts";
 import type { createDatabase } from "@just4kids/db";
-import { appSettings } from "@just4kids/db/schema";
-import { eq } from "drizzle-orm";
+import { appSettings, visitLengths } from "@just4kids/db/schema";
+import { asc, eq } from "drizzle-orm";
 import type { AuthModule } from "../auth/index.js";
 import { HttpError } from "../../lib/http-error.js";
 
 const MAIN = "main";
 
-/** Reads and saves the one row of system settings; no row means every setting is empty. */
+/** Reads and saves the system settings: one row (none means every default) and the visit length table. */
 export function createSettingsRepository(connection: ReturnType<typeof createDatabase>) {
   const { db } = connection;
   return {
     async get() {
-      const [row] = await db.select().from(appSettings).where(eq(appSettings.id, MAIN));
-      return { lateCancellationHours: row?.lateCancellationHours ?? null };
+      const [[row], lengths] = await Promise.all([
+        db.select().from(appSettings).where(eq(appSettings.id, MAIN)),
+        db.select().from(visitLengths).orderBy(asc(visitLengths.children)),
+      ]);
+      return { lateCancellationHours: row?.lateCancellationHours ?? null, defaultVisitMinutes: row?.defaultVisitMinutes ?? 60, extraServiceMinutes: row?.extraServiceMinutes ?? 60, visitLengths: lengths };
     },
-    async save(input: SettingsUpdate) {
+    async save({ visitLengths: rows, ...input }: SettingsUpdate) {
       const updatedAt = new Date();
-      await db.insert(appSettings).values({ id: MAIN, ...input, updatedAt }).onDuplicateKeyUpdate({ set: { ...input, updatedAt } });
+      await db.transaction(async transaction => {
+        await transaction.insert(appSettings).values({ id: MAIN, ...input, updatedAt }).onDuplicateKeyUpdate({ set: { ...input, updatedAt } });
+        if (!rows) return;
+        await transaction.delete(visitLengths);
+        if (rows.length) await transaction.insert(visitLengths).values(rows);
+      });
       return this.get();
     },
   };

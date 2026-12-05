@@ -70,6 +70,12 @@ describe("Arabic area catalogue", () => {
     expect((await write(admin, `/areas/${randomUUID()}`, { enabled: false }, "patch")).status).toBe(404);
     expect((await write(admin, `/areas/${area.id}`, {}, "patch")).status).toBe(400);
   });
+  it("marks an area as always needing staff approval on WhatsApp, off by default", async () => {
+    const admin = await login(), area = await add(admin, `الجهراء ${suffix}`);
+    expect(area).toMatchObject({ staffApproval: false });
+    expect((await write(admin, `/areas/${area.id}`, { staffApproval: true }, "patch")).body).toMatchObject({ id: area.id, staffApproval: true });
+    expect((await write(admin, `/areas/${area.id}`, { staffApproval: "yes" }, "patch")).status).toBe(400);
+  });
   it("rechecks selected areas atomically while keeping old free-text addresses unchanged", async () => {
     const admin = await login(), area = await add(admin, `السالمية ${suffix}`);
     const phone = `+965${randomInt(30000000, 39999999)}`;

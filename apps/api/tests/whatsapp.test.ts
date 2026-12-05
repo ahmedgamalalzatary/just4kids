@@ -473,6 +473,17 @@ describe("staff approval", () => {
     expect(Number(booking!.endTime.slice(0, 2)) - Number(booking!.startTime.slice(0, 2))).toBe(2);
   });
 
+  it("takes the extra service's length from the dashboard settings", async () => {
+    await connection.db.insert(appSettings).values({ id: "main", extraServiceMinutes: 120, updatedAt: new Date() });
+    const { phone } = client();
+    // One hour for one child plus two extra hours, so no later test may use them.
+    const time = nextWindow(); nextWindow(); nextWindow();
+    await toConfirm(phone, time, "1");
+    await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
+    const details = (await stored(phone)).requests.at(-1)!.details as WhatsAppRequestDetails;
+    expect(Number(details.endTime.slice(0, 2)) - Number(details.startTime.slice(0, 2))).toBe(3);
+  });
+
   it("offers the address of the client's last reservation next time, and books with it on yes", async () => {
     const { phone } = client();
     await fromStaff(`yes ${await confirmed(phone)}`);

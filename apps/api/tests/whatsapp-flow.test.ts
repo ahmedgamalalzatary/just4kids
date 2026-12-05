@@ -292,6 +292,37 @@ describe("WhatsApp flow", () => {
     });
   });
 
+  describe("visit length from the dashboard table", () => {
+    const kids = { language: "en" as const, who: "both" as const, barber };
+    // 1 child: 90 minutes (2 whole hours on WhatsApp); 4 children: 3 hours; other counts: 1 hour; an extra service: 2 hours.
+    const table: FlowContext = { ...context, visit: { lengths: [{ children: 1, minutes: 90 }, { children: 4, minutes: 180 }], defaultMinutes: 60, extraMinutes: 120 } };
+    const pick = (children: number, choice: string) => advance({ step: "time", ...kids, children, date: "2026-10-30" }, choice, table, noAi);
+
+    it("rounds a row's minutes up to whole hours, and offers only start times free for all of them", async () => {
+      const dates = await advance({ step: "children", language: "en", who: "both" }, "1", table, noAi);
+      const barbers = await advance(dates.state, "1", table, noAi);
+      const times = await advance(barbers.state, "1", table, noAi);
+      expect(times.state).toMatchObject({ step: "time", offered: ["16:00", "19:00", "20:00", "21:00"] });
+      expect((await pick(1, "2")).state).toMatchObject({ startTime: "19:00", endTime: "21:00" });
+    });
+
+    it("uses the row of the number of children, and the other-counts length for a count with no row", async () => {
+      expect((await pick(4, "1")).state).toMatchObject({ startTime: "19:00", endTime: "22:00" });
+      expect((await pick(2, "2")).state).toMatchObject({ startTime: "17:00", endTime: "18:00" });
+    });
+
+    it("adds the extra service's hours", async () => {
+      const turn = await advance({ step: "extra", ...kids, children: 2, date: "2026-10-30", startTime: "19:00", endTime: "20:00" }, "1", table, noAi);
+      expect(turn.state).toMatchObject({ step: "visitType", extra: "manicure_pedicure", endTime: "22:00" });
+      expect(turn.state.extraHourBusy).toBeUndefined();
+    });
+
+    it("says how many hours an extra service adds", () => {
+      expect(render({ step: "extra", language: "en" }, table)).toContain("💅 Any extra service? It adds 2 hours to the visit.");
+      expect(render({ step: "extra", language: "ar" }, table)).toContain("💅 هل تريد خدمة إضافية؟ تضيف ساعتين إلى مدة الزيارة.");
+    });
+  });
+
   it("shows each barber's Arabic name to Arabic chats, and the English name otherwise", () => {
     const named: FlowContext = { ...context, barbers: [{ ...barber, nameAr: "ليني" }, { id: "b2", name: "Heneer", nameAr: null }] };
     expect(render({ ...atBarber, language: "ar" }, { ...named, free: bothFree.free })).toContain("1. ليني\n2. Heneer");

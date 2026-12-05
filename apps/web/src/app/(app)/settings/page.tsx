@@ -2,15 +2,20 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { Plus, Trash2 } from "lucide-react";
+import type { SettingsResponse } from "@just4kids/contracts";
 import { AdminOnly } from "@/components/app-shell";
 import { Field, FormAlert } from "@/components/field";
 import { ErrorState, LoadingRows, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSettings, useUpdateSettings } from "@/lib/api/hooks";
 
 const HOURS_ERROR = "Enter a whole number of hours from 1 to 168, or leave it empty.";
+const ROWS_ERROR = "Each number of children can have one row only, from 0 to 20.";
+const selectClass = "h-10 rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25";
 
 /** Empty text is null (no limit); anything else must be a whole number of hours from 1 to 168. */
 function parseHours(text: string): { value: number | null } | null {
@@ -18,6 +23,9 @@ function parseHours(text: string): { value: number | null } | null {
   const value = Number(text);
   return Number.isInteger(value) && value >= 1 && value <= 168 ? { value } : null;
 }
+/** Half-hour choices from min to max minutes, labelled in hours. */
+const halfHourOptions = (min: number, max: number) => Array.from({ length: (max - min) / 30 + 1 }, (_, index) => min + index * 30)
+  .map(minutes => <option key={minutes} value={minutes}>{minutes === 0 ? "Nothing" : `${minutes / 60} h`}</option>);
 
 /** Starts from the saved value; the page mounts it only once the settings have loaded. */
 function CancellationForm({ saved }: { saved: number | null }) {
@@ -30,7 +38,7 @@ function CancellationForm({ saved }: { saved: number | null }) {
     const parsed = parseHours(hours);
     if (!parsed) { setError(HOURS_ERROR); return; }
     setError(undefined);
-    update.mutate({ lateCancellationHours: parsed.value }, { onSuccess: () => toast.success("Settings saved") });
+    update.mutate({ lateCancellationHours: parsed.value }, { onSuccess: () => toast.success("Cancellation setting saved") });
   };
 
   return (
@@ -39,7 +47,75 @@ function CancellationForm({ saved }: { saved: number | null }) {
         <Input type="number" inputMode="numeric" min={1} max={168} step={1} value={hours} onChange={event => setHours(event.target.value)} />
       </Field>
       <FormAlert error={update.error} />
-      <div><Button type="submit" disabled={update.isPending}>Save settings</Button></div>
+      <div><Button type="submit" disabled={update.isPending}>Save cancellation setting</Button></div>
+    </form>
+  );
+}
+
+type Row = { key: number; children: string; minutes: number; autoApprove: boolean };
+
+/** The visit length table (one row per number of children), the length for other counts, and what an extra service adds. */
+function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
+  const update = useUpdateSettings();
+  const [rows, setRows] = useState<Row[]>(() => saved.visitLengths.map((row, key) => ({ key, ...row, children: String(row.children) })));
+  const [nextKey, setNextKey] = useState(saved.visitLengths.length);
+  const [defaultMinutes, setDefaultMinutes] = useState(saved.defaultVisitMinutes);
+  const [extraMinutes, setExtraMinutes] = useState(saved.extraServiceMinutes);
+  const [error, setError] = useState<string | undefined>();
+  const change = (key: number, patch: Partial<Row>) => setRows(current => current.map(row => row.key === key ? { ...row, ...patch } : row));
+  const add = () => {
+    const children = Math.min(20, Math.max(0, ...rows.map(row => Number(row.children) || 0)) + 1);
+    setRows(current => [...current, { key: nextKey, children: String(children), minutes: 60, autoApprove: false }]);
+    setNextKey(nextKey + 1);
+  };
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const counts = rows.map(row => Number(row.children));
+    if (rows.some(row => !row.children.trim()) || counts.some(count => !Number.isInteger(count) || count < 0 || count > 20) || new Set(counts).size !== counts.length) { setError(ROWS_ERROR); return; }
+    setError(undefined);
+    const visitLengths = rows.map(row => ({ children: Number(row.children), minutes: row.minutes, autoApprove: row.autoApprove })).sort((a, b) => a.children - b.children);
+    update.mutate({ defaultVisitMinutes: defaultMinutes, extraServiceMinutes: extraMinutes, visitLengths }, { onSuccess: () => toast.success("Visit lengths saved") });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-4">
+      <Table aria-label="Visit length by number of children">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Children</TableHead>
+            <TableHead>Visit length</TableHead>
+            <TableHead>Auto-approve (not active yet)</TableHead>
+            <TableHead><span className="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map(row => (
+            <TableRow key={row.key}>
+              <TableCell><Input className="w-24" type="number" inputMode="numeric" min={0} max={20} step={1} aria-label={`Number of children, row ${rows.indexOf(row) + 1}`} value={row.children} onChange={event => change(row.key, { children: event.target.value })} /></TableCell>
+              <TableCell>
+                <select className={selectClass} aria-label={`Length for ${row.children} children`} value={row.minutes} onChange={event => change(row.key, { minutes: Number(event.target.value) })}>{halfHourOptions(30, 480)}</select>
+              </TableCell>
+              <TableCell><input type="checkbox" className="size-4 accent-primary" aria-label={`Auto-approve ${row.children} children`} checked={row.autoApprove} onChange={event => change(row.key, { autoApprove: event.target.checked })} /></TableCell>
+              <TableCell className="text-end">
+                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${row.children} children`} onClick={() => setRows(current => current.filter(item => item.key !== row.key))}><Trash2 /></Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <div><Button type="button" variant="outline" size="sm" onClick={add}><Plus aria-hidden />Add row</Button></div>
+      <div className="grid gap-4 sm:grid-cols-2 sm:max-w-lg">
+        <Field label="Other numbers of children" hint="Used when the number of children has no row.">
+          <select className={selectClass} value={defaultMinutes} onChange={event => setDefaultMinutes(Number(event.target.value))}>{halfHourOptions(30, 480)}</select>
+        </Field>
+        <Field label="Extra service adds">
+          <select className={selectClass} value={extraMinutes} onChange={event => setExtraMinutes(Number(event.target.value))}>{halfHourOptions(0, 240)}</select>
+        </Field>
+      </div>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <FormAlert error={update.error} />
+      <div><Button type="submit" disabled={update.isPending}>Save visit lengths</Button></div>
     </form>
   );
 }
@@ -50,13 +126,22 @@ function SettingsScreen() {
     <>
       <PageHeader title="Settings" description="Rules the WhatsApp assistant follows." />
       {settings.isPending ? <Card><LoadingRows rows={2} /></Card> : settings.isError ? <Card><ErrorState error={settings.error} onRetry={() => settings.refetch()} /></Card> : (
-        <Card>
-          <CardHeader>
-            <CardTitle>WhatsApp cancellations</CardTitle>
-            <CardDescription>When a client cancels on WhatsApp, the reservation is cancelled at once and staff get an alert. Close to the reservation, staff approve it instead.</CardDescription>
-          </CardHeader>
-          <CardContent><CancellationForm saved={settings.data.lateCancellationHours} /></CardContent>
-        </Card>
+        <div className="grid gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>WhatsApp cancellations</CardTitle>
+              <CardDescription>When a client cancels on WhatsApp, the reservation is cancelled at once and staff get an alert. Close to the reservation, staff approve it instead.</CardDescription>
+            </CardHeader>
+            <CardContent><CancellationForm saved={settings.data.lateCancellationHours} /></CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Visit length</CardTitle>
+              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). WhatsApp offers whole hours, so a half hour is rounded up there.</CardDescription>
+            </CardHeader>
+            <CardContent><VisitLengthsForm saved={settings.data} /></CardContent>
+          </Card>
+        </div>
       )}
     </>
   );

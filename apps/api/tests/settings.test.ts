@@ -1,7 +1,7 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase } from "@just4kids/db";
-import { appSettings, loginAttempts } from "@just4kids/db/schema";
+import { appSettings, loginAttempts, visitLengths } from "@just4kids/db/schema";
 import { createApp } from "../src/app.js";
 import { apiEnvSchema } from "../src/configs/env.js";
 import { createAuth } from "../src/modules/auth/index.js";
@@ -11,6 +11,9 @@ const env = apiEnvSchema.parse({ NODE_ENV: "test", DATABASE_URL: process.env.DAT
 const connection = createDatabase(env.DATABASE_URL);
 const auth = createAuth(connection, env);
 const app = createApp({ auth, connection, env });
+// The rows the migration starts with; other test files book with them, so they are put back afterwards.
+const startRows = [{ children: 1, minutes: 60, autoApprove: false }, { children: 2, minutes: 120, autoApprove: false }, { children: 3, minutes: 120, autoApprove: false }];
+const defaults = { lateCancellationHours: null, defaultVisitMinutes: 60, extraServiceMinutes: 60, visitLengths: startRows };
 
 async function adminSession() {
   const challenge = await request(app).get("/auth/csrf");
@@ -21,9 +24,18 @@ async function adminSession() {
   const cookie = (login.headers["set-cookie"] as unknown as string[]).find(value => value.startsWith("j4k_session="))?.split(";")[0] ?? "";
   return { cookie, csrf: login.body.csrfToken as string };
 }
+async function writer() {
+  const session = await adminSession();
+  return (body: object) => request(app).put("/settings").set("Origin", origin).set("Cookie", session.cookie).set("X-CSRF-Token", session.csrf).send(body);
+}
+async function restore() {
+  await connection.db.delete(appSettings);
+  await connection.db.delete(visitLengths);
+  await connection.db.insert(visitLengths).values(startRows);
+}
 
-beforeAll(async () => { await connection.db.delete(loginAttempts); await connection.db.delete(appSettings); await auth.initialize(); });
-afterAll(async () => { await connection.db.delete(appSettings); await connection.pool.end(); });
+beforeAll(async () => { await connection.db.delete(loginAttempts); await restore(); await auth.initialize(); });
+afterAll(async () => { await restore(); await connection.pool.end(); });
 
 describe("system settings", () => {
   it("requires administrator authentication and a CSRF token for changes", async () => {
@@ -33,27 +45,42 @@ describe("system settings", () => {
     expect(missingCsrf.status).toBe(403);
   });
 
-  it("starts empty, so every WhatsApp cancellation is automatic", async () => {
+  it("starts with automatic cancellations and today's visit lengths", async () => {
     const session = await adminSession();
     const read = await request(app).get("/settings").set("Cookie", session.cookie);
     expect(read.status).toBe(200);
-    expect(read.body).toEqual({ lateCancellationHours: null });
+    expect(read.body).toEqual(defaults);
   });
 
-  it("saves and clears the late cancellation hours", async () => {
-    const session = await adminSession();
-    const put = (body: object) => request(app).put("/settings").set("Origin", origin).set("Cookie", session.cookie).set("X-CSRF-Token", session.csrf).send(body);
+  it("saves and clears the late cancellation hours, keeping the rest", async () => {
+    const put = await writer();
     const saved = await put({ lateCancellationHours: 6 });
     expect(saved.status).toBe(200);
-    expect(saved.body).toEqual({ lateCancellationHours: 6 });
-    expect((await request(app).get("/settings").set("Cookie", session.cookie)).body).toEqual({ lateCancellationHours: 6 });
-    expect((await put({ lateCancellationHours: null })).body).toEqual({ lateCancellationHours: null });
+    expect(saved.body).toEqual({ ...defaults, lateCancellationHours: 6 });
+    expect((await put({ lateCancellationHours: null })).body).toEqual(defaults);
   });
 
-  it("refuses hours that are not a whole number from 1 to 168", async () => {
+  it("replaces the visit length table and saves the other-counts and extra service lengths", async () => {
+    const put = await writer();
+    const rows = [{ children: 4, minutes: 180, autoApprove: false }, { children: 1, minutes: 90, autoApprove: true }];
+    const saved = await put({ visitLengths: rows, defaultVisitMinutes: 90, extraServiceMinutes: 0 });
+    expect(saved.status).toBe(200);
+    // Rows come back sorted by the number of children.
+    expect(saved.body).toEqual({ ...defaults, defaultVisitMinutes: 90, extraServiceMinutes: 0, visitLengths: [rows[1], rows[0]] });
+    expect((await put({ visitLengths: [] })).body.visitLengths).toEqual([]);
+    await restore();
+  });
+
+  it("refuses invalid values and changes nothing", async () => {
+    const put = await writer();
+    const row = { children: 1, minutes: 60, autoApprove: false };
+    for (const body of [
+      ...[0, -1, 1.5, 169, "3"].map(lateCancellationHours => ({ lateCancellationHours })),
+      { defaultVisitMinutes: 45 }, { defaultVisitMinutes: 0 }, { defaultVisitMinutes: 510 }, { extraServiceMinutes: 20 }, { extraServiceMinutes: 270 },
+      { visitLengths: [row, row] }, { visitLengths: [{ ...row, minutes: 75 }] }, { visitLengths: [{ ...row, children: 21 }] }, { visitLengths: [{ children: 1, minutes: 60 }] },
+      { other: 1 }, {},
+    ]) expect((await put(body)).status, JSON.stringify(body)).toBe(400);
     const session = await adminSession();
-    const put = (body: object) => request(app).put("/settings").set("Origin", origin).set("Cookie", session.cookie).set("X-CSRF-Token", session.csrf).send(body);
-    for (const lateCancellationHours of [0, -1, 1.5, 169, "3"]) expect((await put({ lateCancellationHours })).status).toBe(400);
-    expect((await put({ other: 1 })).status).toBe(400);
+    expect((await request(app).get("/settings").set("Cookie", session.cookie)).body).toEqual(defaults);
   });
 });
