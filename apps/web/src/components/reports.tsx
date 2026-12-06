@@ -15,7 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PAGE_SIZE, useBranches, useClient, useClients, useEmployees } from "@/lib/api/hooks";
 import { useSession } from "@/lib/api/session";
 import type { ClientReport, EmployeeReport } from "@/lib/api/types";
-import { formatDate, formatDuration } from "@/lib/kuwait-time";
+import { formatDate, formatDuration, kuwaitNow } from "@/lib/kuwait-time";
 import { formatKwd } from "@/lib/money";
 import { paymentMethodOptions } from "@/lib/payments";
 import { emptyReportFilters, rangeError, readReportFilters, reportSearch, trackingFilters, trackingRangeError, withTrackingPeriod, type ReportFilters } from "@/lib/reports";
@@ -41,6 +41,7 @@ export function reservationsHref(filters: ReportFilters, changes: Partial<Report
 
 const tabs = [
   { href: "/reports", label: "Reservations" },
+  { href: "/reports/daily", label: "Daily", employeeLabel: "My day" },
   { href: "/reports/haircuts", label: "Haircuts" },
   { href: "/reports/barbers", label: "Barbers", employeeLabel: "My performance" },
   { href: "/reports/clients", label: "Clients" },
@@ -210,6 +211,44 @@ function TrackingFilterForm({ filters }: { filters: ReportFilters }) {
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" disabled={Boolean(error)}>View report</Button>
             <Button type="button" variant="ghost" onClick={() => { setDraft(withTrackingPeriod(emptyReportFilters)); setSearch(""); setOffset(0); apply(emptyReportFilters); }}>Clear filters</Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The daily report's day (the address's `from`, else today in Kuwait). */
+export function dailyReportDay(filters: ReportFilters) {
+  return filters.from || kuwaitNow().date;
+}
+
+/** One day and, for the administrator, one barber or all of them. */
+export function DailyFilterBar() {
+  const { filters, isAdmin, search } = useReportFilters();
+  return <DailyFilterForm key={search} date={dailyReportDay(filters)} employeeId={filters.employeeId} isAdmin={isAdmin} />;
+}
+
+function DailyFilterForm({ date, employeeId, isAdmin }: { date: string; employeeId: string; isAdmin: boolean }) {
+  const router = useRouter();
+  const employees = useEmployees(isAdmin);
+  const [draft, setDraft] = useState({ date, employeeId });
+  const apply = (next: { date: string; employeeId: string }) => router.replace(`/reports/daily${reportSearch({ ...emptyReportFilters, from: next.date, employeeId: next.employeeId })}`, { scroll: false });
+  return (
+    <Card data-print-hidden>
+      <CardContent>
+        <form onSubmit={event => { event.preventDefault(); if (draft.date) apply(draft); }} className="flex flex-col gap-4" aria-label="Report filters">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <Field label="Day"><Input type="date" required value={draft.date} onChange={event => setDraft(current => ({ ...current, date: event.target.value }))} /></Field>
+            {isAdmin ? (
+              <Field label="Barber">
+                <OptionSelect value={draft.employeeId} onChange={value => setDraft(current => ({ ...current, employeeId: value }))} all="All barbers" options={(employees.data ?? []).map(employee => ({ value: employee.id, label: employee.displayName }))} />
+              </Field>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" disabled={!draft.date}>View report</Button>
+            <Button type="button" variant="ghost" onClick={() => { const today = { date: kuwaitNow().date, employeeId: "" }; setDraft(today); apply(today); }}>Today</Button>
           </div>
         </form>
       </CardContent>

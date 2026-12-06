@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Printer } from "lucide-react";
 import { LoadingRows, PageHeader } from "@/components/page";
-import { ReportFilterBar, ReportScope, ReportTabs, SalonFilterBar } from "@/components/reports";
+import { DailyFilterBar, ReportFilterBar, ReportScope, ReportTabs, SalonFilterBar } from "@/components/reports";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useSession } from "@/lib/api/session";
@@ -19,7 +19,7 @@ export default function ReportsLayout({ children }: { children: ReactNode }) {
       <div data-print-hidden>
         <PageHeader
           title="Reports"
-          description={isAdmin ? "Reservations, haircuts, barber performance, collections and salon reports with filters and details." : "Your reservations, haircuts and performance from visits assigned to you."}
+          description={isAdmin ? "Reservations, daily barber reports, haircuts, barber performance, collections and salon reports with filters and details." : "Your reservations, haircuts and performance from visits assigned to you."}
           actions={<Button variant="outline" onClick={() => window.print()}><Printer aria-hidden />Print</Button>}
         />
       </div>
@@ -27,7 +27,7 @@ export default function ReportsLayout({ children }: { children: ReactNode }) {
       <Suspense fallback={<Card><LoadingRows /></Card>}>
         <div className="flex flex-col gap-6">
           <ReportTabs />
-          {salonReports ? <SalonFilterBar /> : <><ReportFilterBar /><ReportScope /></>}
+          {pathname === "/reports/daily" ? <DailyFilterBar /> : salonReports ? <SalonFilterBar /> : <><ReportFilterBar /><ReportScope /></>}
           {children}
         </div>
       </Suspense>

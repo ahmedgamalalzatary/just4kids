@@ -302,23 +302,36 @@ export function useDayBookings(date: string, employeeId?: string | null, enabled
   });
 }
 
+/** Every booking of one Kuwait day, page by page (employees always get their own). */
+async function allDayBookings(date: string, employeeId: string | null, signal: AbortSignal) {
+  const bookings: Booking[] = [];
+  let total = 0;
+  do {
+    const page = await apiRequest<Page<"bookings", Booking>>("/bookings", { query: { date, ...(employeeId ? { employeeId } : {}), limit: DAY_LIMIT, offset: bookings.length }, signal });
+    total = page.total;
+    if (page.bookings.length === 0 && bookings.length < total) throw new Error("Today's visits changed while loading. Try again.");
+    bookings.push(...page.bookings);
+  } while (bookings.length < total);
+  return bookings;
+}
+
 /** All rows for a collection's barber/date, including days with more than one page of cancellations. */
 export function useCollectionDayBookings(date: string, employeeId: string, enabled: boolean) {
   return useQuery({
     queryKey: [...keys.bookings, "list", "collection", date, employeeId],
     enabled: enabled && Boolean(date) && Boolean(employeeId),
-    queryFn: async ({ signal }) => {
-      const bookings: Booking[] = [];
-      let total = 0;
-      do {
-        const page = await apiRequest<Page<"bookings", Booking>>("/bookings", { query: { date, employeeId, limit: DAY_LIMIT, offset: bookings.length }, signal });
-        total = page.total;
-        if (page.bookings.length === 0 && bookings.length < total) throw new Error("Today's visits changed while loading. Try again.");
-        bookings.push(...page.bookings);
-      } while (bookings.length < total);
-      return bookings;
-    },
+    queryFn: ({ signal }) => allDayBookings(date, employeeId, signal),
     staleTime: 0,
+  });
+}
+
+/** The daily report: every booking of one day, for all barbers or one. */
+export function useDailyReport(date: string, employeeId: string | null) {
+  return useQuery({
+    queryKey: [...keys.bookings, "list", "daily-report", date, employeeId ?? "all"],
+    enabled: Boolean(date),
+    queryFn: ({ signal }) => allDayBookings(date, employeeId, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
