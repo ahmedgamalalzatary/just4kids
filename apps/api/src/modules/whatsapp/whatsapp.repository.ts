@@ -142,12 +142,12 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
       const salonBranches = await db.select({ id: branches.id, name: branches.name }).from(branches).orderBy(asc(branches.name));
       return { barbers, areas: enabledAreas, branches: salonBranches };
     },
-    /** The client's favorite barber: the one set on the client page, else the barber of their latest reservation; null for a new client. */
+    /** The client's favorite barber: the one set on the client page, else the barber of their latest reservation that was not cancelled or missed; null for a new client. */
     async favoriteBarber(phone: string) {
       const [client] = await db.select({ id: clients.id, favorite: clients.favoriteBarberId }).from(clients).where(eq(clients.phone, phone));
       if (!client) return null;
       if (client.favorite) return client.favorite;
-      const [last] = await db.select({ employeeId: bookings.employeeId }).from(bookings).where(eq(bookings.clientId, client.id)).orderBy(desc(bookings.date), desc(bookings.startTime)).limit(1);
+      const [last] = await db.select({ employeeId: bookings.employeeId }).from(bookings).where(and(eq(bookings.clientId, client.id), inArray(bookings.visitStatus, ["booked", "arrived", "completed"]))).orderBy(desc(bookings.date), desc(bookings.startTime)).limit(1);
       return last?.employeeId ?? null;
     },
     travelSettings: () => readTravelSettings(db),

@@ -13,6 +13,7 @@ import { createApp } from "../src/app.js";
 import { createAuth } from "../src/modules/auth/index.js";
 import { apiEnvSchema } from "../src/configs/env.js";
 import { createWhatsApp } from "../src/modules/whatsapp/index.js";
+import { createWhatsAppRepository } from "../src/modules/whatsapp/whatsapp.repository.js";
 
 const secret = "w".repeat(32);
 const sessionId = "8f3c2b1a-9d4e-4c7a-8b2f-1e6d5a4c3b2a";
@@ -907,7 +908,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
       await toSuggestion(phone);
       const photo = h.sent.findIndex(message => message.image);
       expect(h.sent[photo]).toMatchObject({ chatId, text: `💈 ${barberName}`, image: { mimetype: "image/jpeg", size: 11 } });
-      expect(h.sent[photo + 1]!.text).toMatch(new RegExp(`^💈 We suggest \\*${barberName}\\* for your visit\\.\\n\\n1\\. OK, book with ${barberName}\\n2\\. Back to the previous step`));
+      expect(h.sent[photo + 1]!.text).toMatch(new RegExp(`^💈 We suggest \\*${barberName}\\* for your visit\\.\\n\\n1\\. OK, book with ${barberName}\\n(2\\. Choose another barber\\n3|2)\\. Change the day or time`));
       // A photo removed from the folder is skipped, and the suggestion still goes out.
       h.sent.length = 0;
       rmSync(join(uploadsDir, "employee-photos", `${barberId}.jpg`));
@@ -953,6 +954,18 @@ describe("auto-approve", () => {
     h.sent.length = 0;
     await fromStaff(`no ${request!.number}`);
     expect(h.sent.at(-1)!.text).toBe(`Request #${request!.number} was already approved.`);
+  }));
+
+  it("takes the last booked barber as the favorite, unless that reservation was cancelled or missed", () => autoApprove(async () => {
+    const { phone } = client(), repository = createWhatsAppRepository(connection);
+    await toConfirm(phone);
+    await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
+    const bookingId = (await stored(phone)).requests[0]!.bookingId!;
+    expect(await repository.favoriteBarber(phone)).toBe(barberId);
+    for (const visitStatus of ["cancelled", "no_show"] as const) {
+      await connection.db.update(bookings).set({ visitStatus }).where(eq(bookings.id, bookingId));
+      expect(await repository.favoriteBarber(phone)).toBeNull();
+    }
   }));
 
   it("sends the request to staff as usual in an area that always needs staff", () => autoApprove(async () => {

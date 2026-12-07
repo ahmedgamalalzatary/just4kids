@@ -117,8 +117,8 @@ describe("WhatsApp flow", () => {
     ["date", { who: "family", adults: 1, children: 1 }, "4", "children"],
     ["time", { children: 1, date: "2026-11-01" }, "2", "date"],
     ["extra", { ...chosen }, "8", "time"],
-    ["suggest", { ...chosenVisit, address }, "2", "address"],
-    ["barber", { ...chosenVisit, address }, "2", "suggest"],
+    ["suggest", { ...chosenVisit, address }, "3", "address"],
+    ["barber", { ...chosenVisit, address }, "3", "suggest"],
   ] as const)("goes back from %s", async (step, extra, choice, previous) => {
     const turn = await advance({ step, language: "en", ...extra }, choice, context, noAi);
     expect(turn.state.step).toBe(previous);
@@ -144,7 +144,7 @@ describe("WhatsApp flow", () => {
   const atBarber = { step: "barber" as const, language: "en" as const, date: "2026-10-30" };
   it("forces a choice of a named barber", () => {
     const text = render(atChoice, bothFree);
-    expect(text).toContain("1. Lenny\n2. Heneer\n3. Back to the previous step");
+    expect(text).toContain("1. Lenny\n2. Heneer\n3. Change the day or time\n4. Back to the previous step");
     expect(text).not.toContain("Any barber");
     expect(render({ ...atChoice, language: "ar" }, bothFree)).not.toContain("أي حلاق\n");
   });
@@ -497,7 +497,7 @@ describe("WhatsApp flow", () => {
       const offered = await advance(atExtra, "7", remembered, noAi);
       const suggested = await advance(offered.state, "1", remembered, noAi);
       expect(suggested.state).toMatchObject({ step: "suggest", visitType: "home", area: savedAddress.area, address: savedAddress.address });
-      expect((await advance(suggested.state, "2", remembered, noAi)).state.step).toBe("savedAddress");
+      expect((await advance(suggested.state, "3", remembered, noAi)).state.step).toBe("savedAddress");
       const yes = await advance(suggested.state, "1", remembered, noAi);
       expect(yes.state.step).toBe("confirm");
       expect(yes.reply).toContain("📍 Address: Hawally, Block 3, Street 5, House 12, Floor 2");
@@ -515,7 +515,7 @@ describe("WhatsApp flow", () => {
       const atAddress = await advance(home.state, "hawally", remembered, noAi);
       const typed = await advance(atAddress.state, "block 7 street 9 house 1", remembered, noAi);
       expect(typed.state).toMatchObject({ step: "suggest", visitType: "home", address: { block: "7", street: "9", houseNumber: "1", mapsUrl: null } });
-      expect((await advance(typed.state, "2", remembered, noAi)).state.step).toBe("address");
+      expect((await advance(typed.state, "3", remembered, noAi)).state.step).toBe("address");
       expect((await advance(no.state, "2", remembered, noAi)).state).toMatchObject({ step: "area", visitType: "hospital" });
     });
     it("goes back from the question to the extra service", async () => {
@@ -588,7 +588,7 @@ describe("WhatsApp flow", () => {
       const day = lennyBusyUntil("14:00");
       const turn = await advance(atAddress, typedAddress, day, noAi);
       expect(turn.state).toMatchObject({ step: "suggest", offered: ["b2", "b1"] });
-      expect(turn.reply).toBe("💈 We suggest *Heneer* for your visit.\n\n1. OK, book with Heneer\n2. Choose another barber\n3. Back to the previous step\n\nPlease choose the right number.");
+      expect(turn.reply).toBe("💈 We suggest *Heneer* for your visit.\n\n1. OK, book with Heneer\n2. Choose another barber\n3. Change the day or time\n4. Back to the previous step\n\nPlease choose the right number.");
       expect((await advance({ ...atAddress, language: "ar" }, typedAddress, day, noAi)).reply).toContain("💈 نقترح الحلاق *Heneer* لزيارتك.\n\n1. موافق، الحجز مع Heneer\n2. اختيار حلاق آخر");
       const accepted = await advance(turn.state, "1", day, noAi);
       expect(accepted.state).toMatchObject({ step: "confirm", barber: { id: "b2", name: "Heneer" } });
@@ -603,8 +603,8 @@ describe("WhatsApp flow", () => {
 
     it("leaves out a barber whose travel does not fit, even the favorite", async () => {
       const turn = await advance(atAddress, typedAddress, { ...lennyBusyUntil("15:00"), favoriteBarberId: "b1" }, noAi);
-      expect(turn.state.offered).toEqual(["b2"]);
-      expect(turn.reply).toContain("1. OK, book with Heneer\n2. Back to the previous step");
+      expect(turn.state.offered).toEqual(["b2", "b1@17:00", "b1@19:00", "b1@20:00"]);
+      expect(turn.reply).toBe("⚠️ Lenny is not available at 4 pm.\n\n💈 We suggest *Heneer* for your visit.\n\n1. OK, book with Heneer\n2. Choose another barber\n3. Change the day or time\n4. Back to the previous step\n\nPlease choose the right number.");
     });
 
     it("lists every barber who can come when the client wants another, and sends the chosen one's photo", async () => {
@@ -612,7 +612,7 @@ describe("WhatsApp flow", () => {
       const turn = await advance(atAddress, typedAddress, day, noAi);
       const list = await advance(turn.state, "2", day, noAi);
       expect(list.state).toMatchObject({ step: "barber", offered: ["b1", "b2"] });
-      expect(list.reply).toContain("💈 Which barber do you choose?\n\n1. Lenny\n2. Heneer\n3. Back to the previous step");
+      expect(list.reply).toContain("💈 Which barber do you choose?\n\n1. Lenny\n2. Heneer\n3. Change the day or time\n4. Back to the previous step");
       const chosen = await advance(list.state, "2", day, noAi);
       expect(chosen.state).toMatchObject({ step: "confirm", barber: { id: "b2" } });
       expect(chosen.image).toEqual({ media: "barber_photo", barberId: "b2", caption: "💈 Heneer" });
@@ -622,12 +622,86 @@ describe("WhatsApp flow", () => {
       const day: FlowContext = { ...context, travel: lennyBusyUntil("15:00").travel! };
       const list = await advance({ ...atAddress, extra: "blow_dry_styling", endTime: "18:00" }, typedAddress, day, noAi);
       expect(list.state).toMatchObject({ step: "barberTimes", extra: "blow_dry_styling", address: { block: "3" }, offered: ["b1@17:00", "b1@19:00", "b1@20:00"], noBarberTries: 1 });
-      expect(list.reply).toMatch(/^⚠️ No barber can reach you at 4 pm\. These barbers can come at other times on .+30 Oct.*:\n\n1\. Lenny · 5 pm\n2\. Lenny · 7 pm\n3\. Lenny · 8 pm\n4\. Back to the previous step/);
+      expect(list.reply).toMatch(/^⚠️ No barber can reach you at 4 pm\. These barbers can come at other times on .+30 Oct.*:\n\n1\. Lenny · 5 pm\n2\. Lenny · 7 pm\n3\. Lenny · 8 pm\n4\. Change the day or time\n5\. Back to the previous step/);
       expect(list.staff).toBeUndefined();
       expect((await advance({ ...atAddress, language: "ar" }, typedAddress, day, noAi)).reply).toMatch(/^⚠️ لا يوجد حلاق يمكنه الوصول إليك الساعة 4 مساءً\. هؤلاء الحلاقون متاحون في أوقات أخرى يوم /);
       const chosen = await advance(list.state, "2", day, noAi);
       expect(chosen.state).toMatchObject({ step: "confirm", barber: { id: "b1" }, startTime: "19:00", endTime: "21:00", extra: "blow_dry_styling" });
-      expect((await advance(list.state, "4", day, noAi)).state).toMatchObject({ step: "time", offered: ["17:00", "19:00", "20:00", "21:00", "22:00"] });
+      expect((await advance(list.state, "4", day, noAi)).state).toMatchObject({ step: "date", address: { block: "3" }, extra: "blow_dry_styling" });
+      expect((await advance(list.state, "5", day, noAi)).state).toMatchObject({ step: "time", offered: ["17:00", "19:00", "20:00", "21:00", "22:00"] });
+    });
+
+    describe("when the client does not want the suggested barber", () => {
+      // Only Heneer can come at 16:00; Lenny can from 17:00.
+      const day = lennyBusyUntil("15:00");
+      const suggested = async () => (await advance(atAddress, typedAddress, day, noAi)).state;
+      const says = (value: Record<string, unknown>) => async () => ({ reply: "", value, forward: null });
+
+      it("lists the barbers free at that time, then the others with their nearest times", async () => {
+        const list = await advance(await suggested(), "2", day, noAi);
+        expect(list.state).toMatchObject({ step: "barber", offered: ["b2", "b1@17:00", "b1@19:00", "b1@20:00"] });
+        expect(list.reply).toContain("1. Heneer · 4 pm\n2. Lenny · 5 pm\n3. Lenny · 7 pm\n4. Lenny · 8 pm\n5. Change the day or time\n6. Back to the previous step");
+        expect((await advance(list.state, "1", day, noAi)).state).toMatchObject({ step: "confirm", barber: { id: "b2" }, startTime: "16:00", endTime: "17:00" });
+        expect((await advance(list.state, "2", day, noAi)).state).toMatchObject({ step: "confirm", barber: { id: "b1" }, startTime: "17:00", endTime: "18:00" });
+      });
+
+      it("offers no other barber when none has time that day", async () => {
+        const turn = await advance(atAddress, typedAddress, context, noAi);
+        expect(turn.reply).toContain("1. OK, book with Lenny\n2. Change the day or time\n3. Back to the previous step");
+      });
+
+      it("changes the day and the time, keeping the address, and suggests again", async () => {
+        const dates = await advance(await suggested(), "3", day, noAi);
+        expect(dates.state).toMatchObject({ step: "date", address: { block: "3" }, offered: ["2026-10-30", "2026-11-01", "2026-11-05"] });
+        const times = await advance(dates.state, "2", day, noAi);
+        expect(times.state).toMatchObject({ step: "time", date: "2026-11-01", offered: ["09:00"] });
+        expect((await advance(times.state, "1", day, noAi)).state).toMatchObject({ step: "suggest", date: "2026-11-01", startTime: "09:00", endTime: "10:00", address: { block: "3" } });
+        // The same day again changes only the hour.
+        const sameDay = await advance(dates.state, "1", day, noAi);
+        expect((await advance(sameDay.state, "2", day, noAi)).state).toMatchObject({ step: "suggest", date: "2026-10-30", startTime: "17:00", address: { block: "3" } });
+      });
+
+      it("goes back from the days to the suggestion, with the first choice kept", async () => {
+        const dates = await advance(await suggested(), "3", day, noAi);
+        const back = await advance(dates.state, "4", day, noAi);
+        expect(back.state).toMatchObject({ step: "suggest", date: "2026-10-30", startTime: "16:00" });
+        expect(back.state.resume).toBeUndefined();
+      });
+
+      it("lists a barber's times when the client writes the name, read by the code or the AI", async () => {
+        const typed = await advance(await suggested(), "lenny", day, noAi);
+        expect(typed.state).toMatchObject({ step: "barber", offered: ["b1@17:00", "b1@19:00", "b1@20:00"] });
+        expect(typed.reply).toMatch(/^💈 Lenny's available times on .+30 Oct.*:\n\n1\. Lenny · 5 pm/);
+        const read = await advance(await suggested(), "I want leny", day, says({ barber: "Lenny" }));
+        expect(read.state.offered).toEqual(typed.state.offered);
+        expect((await advance(read.state, "1", day, noAi)).state).toMatchObject({ step: "confirm", barber: { id: "b1" }, startTime: "17:00" });
+      });
+
+      it("ignores a barber the AI invents", async () => {
+        const turn = await advance(await suggested(), "I want Ramil", day, says({ barber: "Ramil" }));
+        expect(turn.state.step).toBe("suggest");
+      });
+
+      it("offers the named barber's other days when they have no time that day, and suggests them first there", async () => {
+        const busy: FlowContext = { ...context, free: { b1: { "2026-10-30": ["16:00"], "2026-11-01": ["09:00"], "2026-11-05": ["11:00"] }, b2: { "2026-11-05": ["11:00"] } } };
+        const start = (await advance(atAddress, typedAddress, busy, noAi)).state;
+        const days = await advance(start, "Heneer", busy, noAi);
+        expect(days.state).toMatchObject({ step: "date", offered: ["2026-11-05"] });
+        expect(days.reply).toMatch(/^⚠️ Heneer is not available on .+30 Oct/);
+        const times = await advance(days.state, "1", busy, noAi);
+        expect((await advance(times.state, "1", busy, noAi)).state.offered![0]).toBe("b2");
+      });
+
+      it("says when the named barber has no time in the next 7 days", async () => {
+        const start = (await advance(atAddress, typedAddress, context, noAi)).state;
+        const turn = await advance(start, "Heneer", context, noAi);
+        expect(turn.state.step).toBe("suggest");
+        expect(turn.reply).toMatch(/^⚠️ Heneer is not available in the next 7 days\./);
+      });
+
+      it("gives the AI the barbers' names to read from", async () => {
+        expect(stepInstructions(await suggested(), day)).toContain("Barbers: Lenny | Heneer");
+      });
     });
 
     it("lists up to three times per barber, the nearest to the time asked for, favorite first", async () => {

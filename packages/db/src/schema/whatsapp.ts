@@ -55,7 +55,7 @@ export type WhatsAppStaffAction =
 export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm" | "suggest" | "barberTimes";
 export type WhatsAppFlow = {
   step: WhatsAppFlowStep; language: "en" | "ar" | null;
-  // The step to return to after the client changes language in the middle of a booking.
+  // The step to return to after the client changes language in the middle of a booking, or backs out of changing the day or time.
   resume?: WhatsAppFlowStep;
   who?: WhatsAppWho; adults?: number; children?: number;
   // name is the English name; nameAr is shown to Arabic chats when set.
@@ -65,9 +65,11 @@ export type WhatsAppFlow = {
   visitType?: WhatsAppVisitType;
   // The hospital location, used as the reservation note; home-address fields stay unused.
   hospital?: WhatsAppHospital;
-  // What the numbers of the last sent date, barber (ids) or time list stand for, so a list that changed since keeps its meaning.
+  // What the numbers of the last sent date, barber (ids, or id@HH:MM for another start) or time list stand for, so a list that changed since keeps its meaning.
   offered?: string[];
   area?: { id: string; name: string }; address?: WhatsAppAddress;
+  // The barber the client asked for by name in this booking, put first from then on.
+  wantedBarberId?: string;
   // True when the client chose the saved address, so the confirmation's back option returns to that question.
   savedAddressUsed?: boolean;
   // Keep supplied details while asking for missing required fields. A Maps link alone is kept but not enough.
