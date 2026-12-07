@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-// Pure conversions from the old PHP site's rows to the new schema. Decisions are recorded in docs/legacy-import.md.
+// Pure conversions from the old PHP site's rows to the new schema.
 
 export type VisitStatus = "booked" | "arrived" | "completed" | "cancelled" | "no_show";
 export type LegacyAddressRow = { block: string | null; street: string | null; building: string | null; avenu: string | null; G: string | null; blue: string | null; floor: string | null; apartment: string | null };
