@@ -979,6 +979,50 @@ describe("WhatsApp flow", () => {
     expect(turn.staff).toEqual({ type: "forward", summary: "Asks about the price" });
   });
 
+  describe("when the client asks where the barber is", () => {
+    const visit = { reference: "J4K-1", date: "2026-10-30", startTime: "16:00", endTime: "17:00", barber: { name: "Lenny", phone: "+96570000001" } };
+    const asks = vi.fn(async () => ({ reply: "", value: null, forward: null, barberEta: true }));
+
+    it("tells the barber of today's reservation and staff, and the client gets a fixed answer", async () => {
+      const turn = await advance({ step: "menu", language: "en" }, "where is the barber?", { ...context, visitToday: visit }, asks);
+      expect(turn.staff).toEqual({ type: "barber_eta", visit });
+      expect(turn.state.step).toBe("menu");
+      expect(turn.reply).toMatch(/^📞 We've told your barber and our team; they'll update you shortly\.\n\n/);
+    });
+
+    it("tells only staff when the client has no reservation today", async () => {
+      const turn = await advance({ step: "menu", language: "ar" }, "وين الحلاق؟", context, asks);
+      expect(turn.staff).toEqual({ type: "forward", summary: "Asks where the barber is, but has no reservation today." });
+      expect(turn.reply).toMatch(/^📞 أبلغنا فريقنا، وسيتواصلون معك قريباً\.\n\n/);
+    });
+
+    it("asks the AI first when the chat would restart, in the language the client wrote in", async () => {
+      const today = { ...context, visitToday: visit };
+      const restarted = await advance(null, "where is my barber", today, asks);
+      expect(restarted.staff).toEqual({ type: "barber_eta", visit });
+      expect(restarted.state).toEqual({ step: "menu", language: "en" });
+      const ended = await advance({ step: "reminder", language: "ar", reservation: { kind: "booking", id: "x", reference: "J4K-1", date: "2026-10-30", startTime: "12:00", endTime: "13:00", barber: null } }, "وين الحلاق", today, asks);
+      expect(ended.staff?.type).toBe("barber_eta");
+      expect(ended.reply).toMatch(/^📞 أبلغنا الحلاق/);
+    });
+
+    it("restarts the chat as before when it is not that question, or is a number", async () => {
+      const other = vi.fn(async () => ({ reply: "", value: null, forward: null }));
+      expect((await advance(null, "hello", { ...context, visitToday: visit }, other)).state.step).toBe("language");
+      expect(other).toHaveBeenCalledTimes(1);
+      const down = vi.fn(async () => { throw new Error("AI down"); });
+      expect((await advance(null, "where is my barber", { ...context, visitToday: visit }, down)).state.step).toBe("language");
+      const unused = vi.fn(asks);
+      expect((await advance(null, "1", { ...context, visitToday: visit }, unused)).state.step).toBe("language");
+      expect((await advance(null, "where is my barber", context, unused)).state.step).toBe("language");
+      expect(unused).not.toHaveBeenCalled();
+    });
+
+    it("asks the AI to flag the question", () => {
+      expect(stepInstructions({ step: "menu", language: "en" }, context)).toContain('"barberEta": true when the client asks where their barber is');
+    });
+  });
+
   it("checks what the AI read: an invented area or skipped step is not accepted", async () => {
     const invented = vi.fn(async () => ({ reply: "", value: { area: "Riyadh" } }));
     expect((await advance({ step: "area", language: "en" }, "الرياض", context, invented)).state.step).toBe("area");

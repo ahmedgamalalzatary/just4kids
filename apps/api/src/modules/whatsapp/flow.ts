@@ -29,8 +29,11 @@ export type VisitLengths = { lengths: { children: number; minutes: number }[]; d
 export const DEFAULT_VISIT: VisitLengths = { lengths: [{ children: 1, minutes: 60 }, { children: 2, minutes: 120 }, { children: 3, minutes: 120 }], defaultMinutes: 60, extraMinutes: 60 };
 // travel: the travel settings and each barber's reservations by date, so a barber is suggested only when the travel fits; none means no travel.
 // favoriteBarberId: the client's favorite barber (set on the client page, else the last one booked and not cancelled or missed), suggested first when free and the travel fits.
+// visitToday: the client's booked reservation today that has not ended, with its barber's WhatsApp number (null when the account is disabled),
+// so a client asking where the barber is can be answered even after the start time has passed.
+export type BarberVisit = { reference: string; date: string; startTime: string; endTime: string; barber: { name: string; phone: string | null } };
 export type FlowTravel = { settings: TravelSettings; days: Record<string, Record<string, DayVisit[]>> };
-export type FlowContext = { travel?: FlowTravel; favoriteBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[] };
+export type FlowContext = { travel?: FlowTravel; favoriteBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
 export type StaffNotice =
   // automatic: set by the service when the request was auto-approved: the reservation it became.
   | { type: "new_request"; details: WhatsAppRequestDetails; automatic?: { bookingId: string; reference: string } }
@@ -38,6 +41,8 @@ export type StaffNotice =
   | { type: "cancel"; reservation: WhatsAppReservation; language: "en" | "ar" | null; automatic?: { bookingId: string | null; waiting: number | null } }
   | { type: "change"; text: string; reservation?: WhatsAppReservation }
   | { type: "forward"; summary: string }
+  // The client asked where the barber of today's reservation is. barber: set when stored, whether the barber was messaged now, earlier today, or has no number.
+  | { type: "barber_eta"; visit: BarberVisit; barber?: "told" | "told_earlier" | "no_phone" }
   // The client tried twice and no barber could come: their details and the "date HH:MM" times tried.
   | { type: "no_barber"; tried: string[]; details: WhatsAppRequestDetails }
   // previous: the reservation's address now, filled in when the request is stored.
@@ -102,6 +107,7 @@ const copy = {
     cancelSent: "✅ Your cancellation request was sent to our team. We will tell you once it is cancelled.",
     cancelSure: "❓ Are you sure you want to cancel this reservation?", cancelYes: "Yes, cancel it", cancelNo: "No, keep it",
     alreadyBooked: "⚠️ You already have an upcoming reservation, so a new one cannot be booked. You can cancel it from option 4.",
+    barberAsked: "📞 We've told your barber and our team; they'll update you shortly.", staffTold: "📞 We've told our team; they'll update you shortly.",
     invalid: "⚠️ Please send one of the numbers above.", countInvalid: "⚠️ Please send a number from 1 to 50.",
     approved: (date: string, time: string, barber: string) => `✅ Your reservation is confirmed.\n📅 ${date} · ${time}\n💈 Barber: ${barber}`,
     rejected: (reason: string | null) => `❌ We could not confirm your request.${reason ? `\n${reason}` : ""}\nA staff member will contact you if needed.`,
@@ -149,6 +155,7 @@ const copy = {
     cancelSent: "✅ تم إرسال طلب الإلغاء إلى فريقنا. سنخبرك عند إلغاء الحجز.",
     cancelSure: "❓ هل أنت متأكد أنك تريد إلغاء هذا الحجز؟", cancelYes: "نعم، ألغِ الحجز", cancelNo: "لا، أبقِ الحجز",
     alreadyBooked: "⚠️ لديك حجز قادم، لذلك لا يمكن حجز موعد جديد. يمكنك إلغاؤه من الخيار 4.",
+    barberAsked: "📞 أبلغنا الحلاق وفريقنا، وسيتواصلون معك قريباً.", staffTold: "📞 أبلغنا فريقنا، وسيتواصلون معك قريباً.",
     invalid: "⚠️ أرسل أحد الأرقام أعلاه.", countInvalid: "⚠️ أرسل رقماً من 1 إلى 50.",
     approved: (date: string, time: string, barber: string) => `✅ تم تأكيد حجزك.\n📅 ${date} · ${time}\n💈 الحلاق: ${barber}`,
     rejected: (reason: string | null) => `❌ لم نتمكن من تأكيد طلبك.${reason ? `\n${reason}` : ""}\nسيتواصل معك موظف عند الحاجة.`,
@@ -818,11 +825,12 @@ Today in Kuwait is ${today}. Answer in ${language === "ar" ? "Arabic" : "English
 The code sends the menus. The client is at step "${state.step}" and wrote something that is not a menu number.${list.length ? `\nThe options are:\n${numbered(list)}` : ""}
 
 Answer with one JSON object and nothing else:
-{"reply": "<text>", "value": <object or null>, "forward": <text or null>}
+{"reply": "<text>", "value": <object or null>, "forward": <text or null>, "barberEta": <true or null>}
 
 - "value": what the client's message answers for this step, as ${value[state.step] ?? '{"choice": <option number>}'}. Otherwise null. Never guess a value.
 - "reply": empty when "value" is set. Otherwise a short answer to the client's question, or a short request to answer the step. The code sends the menu again after it, so never list the options.
-- "forward": a short English summary for staff when the client asks about confirmation or status, arrival time, asks for a person, complains, or asks about the service and the text above does not answer it. Then say in "reply" that staff will be told. Otherwise null.
+- "barberEta": true when the client asks where their barber is, when the barber will arrive, or says the barber is late. Then "reply" is empty and "value" and "forward" are null; the code tells the barber and staff. Otherwise null.
+- "forward": a short English summary for staff when the client asks about confirmation or status, asks for a person, complains, or asks about the service and the text above does not answer it. Then say in "reply" that staff will be told. Otherwise null.
 - When the client asks about prices, do not forward. Say in "reply" that the home service price list is option 2 and the salon service (price list and location) is option 3 of the main menu, which opens when they send the word "menu" (in Arabic "القائمة").
 
 You have no access to bookings. Never say that a booking is made, confirmed, changed or cancelled.
@@ -839,13 +847,27 @@ const OUT_OF_SCOPE: Record<Language, string> = { en: "Sorry, I can only help wit
 // A service answer is a sentence or two; anything longer is treated as off-topic and replaced by the fixed line.
 const MAX_REPLY_CHARS = 400;
 
+/**
+ * A client with a visit today whose chat is about to restart (after a long silence, or a reminder whose reservation has started)
+ * may be asking where the barber is, so free text goes to the AI first; null lets the chat restart as before.
+ */
+async function barberQuestion(state: WhatsAppFlow | null, text: string, context: FlowContext, ask: (state: WhatsAppFlow) => Promise<Interpretation>): Promise<Turn | null> {
+  if (!context.visitToday || /^\s*[0-9٠-٩]+\s*$/.test(text) || /^(menu|القائمة|قائمة)$/i.test(text.trim())) return null;
+  // A client with no language yet is answered in the language they wrote in.
+  const language: Language = state?.language ?? (/[\u0600-\u06FF]/.test(text) ? "ar" : "en");
+  const asked: WhatsAppFlow = { step: "menu", language };
+  // When the AI fails here the chat restarts as before, rather than leaving the client with no answer.
+  const answer = await ask(asked).catch(() => null);
+  return answer?.barberEta ? stay(asked, context, copy[language].barberAsked, { type: "barber_eta", visit: context.visitToday }) : null;
+}
+
 /** One client message: menu input is handled by the code, anything else goes through the AI. */
 export async function advance(state: WhatsAppFlow | null, text: string, context: FlowContext, ask: (state: WhatsAppFlow) => Promise<Interpretation>): Promise<Turn> {
   // A client with no language yet gets the note in both languages and the language list.
   if (text === VOICE_NOTE || text === CALL) {
     return state?.language ? move(freshBooking(state), "menu", context, NO_CALLS[state.language]) : move({ step: "language", language: null }, "language", context, `${NO_CALLS.ar}\n${NO_CALLS.en}`);
   }
-  if (!state?.language && state?.step !== "language") return move({ step: "language", language: null }, "language", context);
+  if (!state?.language && state?.step !== "language") return await barberQuestion(state, text, context, ask) ?? move({ step: "language", language: null }, "language", context);
   if (/^(menu|القائمة|قائمة)$/i.test(text.trim())) return move(state.language ? freshBooking(state) : state, state.language ? "menu" : "language", context);
   // Older chats chose the barber right after the day: they choose the start time now, and a barber is suggested after the address.
   // "duration" is the removed how-long question, still saved for clients who were on it; they choose the start time again.
@@ -857,7 +879,7 @@ export async function advance(state: WhatsAppFlow | null, text: string, context:
   // The single-reservation step was removed; a reminder or cancellation whose reservation was cancelled or has started has nothing to answer.
   const stale = step === "reservation"
     || ((step === "reminder" || step === "cancelConfirm" || step === "verify" || state.addressChange) && !(context.reservations ?? []).some(item => state.reservation && reservationKey(item) === reservationKey(state.reservation)));
-  if (stale) return move(freshBooking(state), "menu", context);
+  if (stale) return await barberQuestion(state, text, context, ask) ?? move(freshBooking(state), "menu", context);
   const handled = direct(state, text, context);
   if (handled) return handled;
   const answer = await ask(state);
@@ -867,6 +889,11 @@ export async function advance(state: WhatsAppFlow | null, text: string, context:
   // The client sent a link with text the AI could not read as an address: the link is kept and the written part asked for.
   if (link) return applyAddress(state, null, link, context);
   const language = state.language ?? "ar";
+  // Where is the barber: the barber of today's reservation and staff are told; with no reservation today, staff only.
+  if (answer.barberEta) {
+    return context.visitToday ? stay(state, context, copy[language].barberAsked, { type: "barber_eta", visit: context.visitToday })
+      : stay(state, context, copy[language].staffTold, { type: "forward", summary: "Asks where the barber is, but has no reservation today." });
+  }
   if (answer.reply.length > MAX_REPLY_CHARS) return stay(state, context, OUT_OF_SCOPE[language]);
   return stay(state, context, answer.reply || copy[language].invalid, answer.forward ? { type: "forward", summary: answer.forward } : undefined);
 }

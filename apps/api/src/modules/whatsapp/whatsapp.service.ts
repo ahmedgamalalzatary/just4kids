@@ -303,6 +303,7 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
       ...options, now: today, travel: { settings: travelSettings, days: travelDays }, favoriteBarberId, visit: { lengths: system.visitLengths, defaultMinutes: system.defaultVisitMinutes, extraMinutes: system.extraServiceMinutes }, free: await repository.freeHours(options.barbers.map(barber => barber.id), bookingDays(today)),
       savedAddress: savedHomeAddress(await repository.reservationAddresses(conversation.phone), options.areas),
       reservations: await repository.openReservations(id, conversation.phone, today),
+      visitToday: await repository.visitToday(conversation.phone, today),
     };
     const requests = (await repository.requests(id)).map(request => request.number);
     let flow = conversation.flow;

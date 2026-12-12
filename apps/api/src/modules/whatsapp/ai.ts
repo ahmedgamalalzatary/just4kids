@@ -8,6 +8,8 @@ export const interpretationSchema = z.object({
   value: z.record(z.string(), z.unknown()).nullish(),
   // A summary for staff when the client needs a person.
   forward: z.string().trim().min(1).max(1000).nullish(),
+  // True when the client asks where their barber is; the code tells the barber of today's reservation and staff.
+  barberEta: z.boolean().nullish(),
 });
 export type Interpretation = z.infer<typeof interpretationSchema>;
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };

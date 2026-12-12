@@ -29,7 +29,7 @@ const auth = createAuth(connection, env);
 const phones: string[] = [];
 
 type Sent = { chatId: string; text: string; key: string; image?: { mimetype: string; size: number; filename: string } };
-type Decision = { reply: string; value: Record<string, unknown> | null; forward: string | null };
+type Decision = { reply: string; value: Record<string, unknown> | null; forward: string | null; barberEta?: boolean };
 const barberName = `Barber${randomInt(100000, 999999)}`, areaName = `Area${randomInt(100000, 999999)}`, barberId = randomUUID();
 // Its name holds "Farwaniya", so the flow sends the Farwaniya location.
 // Barber photos are read from this folder, as the dashboard stores them.
@@ -658,6 +658,26 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     expect(to(chatId).map(message => message.text)).toEqual([expect.stringMatching(/^⏰ Reminder: you have a reservation today\.\n📅 .+ · 12:00 - 13:00 · 💈 .+\n\n1\. Confirm ✅\n2\. Cancel the reservation ❌\n\nPlease choose the right number\.$/)]);
     await sweepAt(day, "09:00");
     expect(to(chatId)).toHaveLength(1);
+  });
+
+  it("tells the barber once a day when the client asks where they are, and staff every time", async () => {
+    const { phone, chatId, booking, day } = await approved();
+    const [account] = await connection.db.select({ phone: accounts.phone }).from(accounts).where(eq(accounts.id, booking.employeeId));
+    const barberChat = `${account!.phone.slice(1)}@c.us`;
+    const ask = async (time: string) => {
+      h.at(kuwait(day, time)); h.sent.length = 0;
+      h.answer({ reply: "", value: null, forward: null, barberEta: true });
+      await send(phone, "where is the barber?");
+    };
+    // The reservation started at 12:00 and the barber is late.
+    await ask("12:20");
+    expect(h.sent.map(message => message.chatId)).toEqual([barberChat, staffChat, chatId]);
+    expect(h.sent[0]!.text).toBe(`Client ${phone} with the reservation at 12:00 today (${booking.reference}) wants to know where you are. Please contact the staff directly.`);
+    expect(h.sent[1]!.text).toContain("The barber was messaged to contact the staff.");
+    expect(h.sent[2]!.text).toMatch(/^📞 /);
+    await ask("12:40");
+    expect(h.sent.map(message => message.chatId)).toEqual([staffChat, chatId]);
+    expect(h.sent[0]!.text).toContain("The barber was already messaged today.");
   });
 
   it("does not remind a reservation made after 8am on its day, or one that has started", async () => {

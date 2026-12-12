@@ -1,5 +1,5 @@
 import type { WhatsAppAddress, WhatsAppHospital, WhatsAppRequestDetails, WhatsAppWho } from "@just4kids/db/schema";
-import { extraNote, type StaffNotice } from "./flow.js";
+import { extraNote, type BarberVisit, type StaffNotice } from "./flow.js";
 import { addressText, homeLabels, parseLabeledParts } from "./address-input.js";
 
 const ADDRESS_FORMAT = "address 12 block 3, street 5, house 10, https://maps.app.goo.gl/...";
@@ -57,9 +57,18 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
   if (notice.type === "no_barber") {
     return [`⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً`, `العميل: ${phone}`, `الأوقات التي جربها: ${notice.tried.join("، ")}`, ...requestLines(notice.details, false), "", "تواصل مع العميل لترتيب موعد إن أمكن."].join("\n");
   }
+  if (notice.type === "barber_eta") {
+    const { visit } = notice;
+    const outcome = { told: "The barber was messaged to contact the staff.", told_earlier: "The barber was already messaged today.", no_phone: "The barber's account is disabled, so they were not messaged." }[notice.barber ?? "no_phone"];
+    return ["Client asks where the barber is", `Client: ${phone}`, `Reservation: ${visit.reference} · ${visit.date} · ${visit.startTime} - ${visit.endTime} · ${visit.barber.name}`, outcome, "Please update the client."].join("\n");
+  }
   if (notice.type === "change") return ["Client wants to change or cancel", `Client: ${phone}`, ...(earlierRequests.length ? [`Requests: ${earlierRequests.map(number => `#${number}`).join(", ")}`] : []), `Message: ${notice.text}`].join("\n");
   return ["WhatsApp message for staff", `Client: ${phone}`, notice.summary].join("\n");
 }
+
+/** The English message to the barber of today's reservation when the client asks where they are. */
+export const barberEtaMessage = (visit: BarberVisit, phone: string) =>
+  `Client ${phone} with the reservation at ${visit.startTime} today (${visit.reference}) wants to know where you are. Please contact the staff directly.`;
 
 /** The English alert sent to the staff number when the AI cannot answer a client. */
 export function aiFailureMessage(phone: string, reason: string, texts: string[]) {

@@ -7,7 +7,8 @@ import type { WorkInterval } from "@just4kids/contracts";
 import type { Transaction } from "../availability/availability.repository.js";
 import { freeWholeHours } from "../availability/availability.service.js";
 import type { Inbound, OwnMessage } from "./openwa.js";
-import type { Turn } from "./flow.js";
+import type { BarberVisit, Turn } from "./flow.js";
+import { barberEtaMessage } from "./messages.js";
 import { serializeBooking } from "../bookings/booking.service.js";
 import { unfinishedBooking } from "./flow.js";
 import { staffMessage } from "./messages.js";
@@ -106,6 +107,15 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
         ...waiting.flatMap(({ number, details }) => details.type ? [] : [{ kind: "request" as const, number, date: details.date, startTime: details.startTime, endTime: details.endTime, barber: details.barberName ? { name: details.barberName } : null }]),
       ];
       return reservations.filter(item => future(item.date, item.startTime)).sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`));
+    },
+    /** The client's booked reservation today (Kuwait) that has not ended, the nearest first, with its barber's number when the account is enabled. */
+    async visitToday(phone: string, now: Date): Promise<BarberVisit | null> {
+      const kuwait = new Date(now.getTime() + 3 * 3_600_000).toISOString();
+      const [row] = await db.select({ reference: bookings.reference, date: bookings.date, startTime: bookings.startTime, endTime: bookings.endTime, name: employees.displayName, phone: accounts.phone, enabled: accounts.enabled })
+        .from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId)).innerJoin(employees, eq(employees.accountId, bookings.employeeId)).innerJoin(accounts, eq(accounts.id, bookings.employeeId))
+        .where(and(eq(clients.phone, phone), eq(bookings.visitStatus, "booked"), eq(bookings.date, kuwait.slice(0, 10)), gt(bookings.endTime, kuwait.slice(11, 16))))
+        .orderBy(asc(bookings.startTime)).limit(1);
+      return row ? { reference: row.reference, date: row.date, startTime: row.startTime, endTime: row.endTime, barber: { name: row.name, phone: row.enabled ? row.phone : null } } : null;
     },
     /** Today's booked reservations made before the reminder time that have not started and were not reminded yet. */
     async dueReminders(today: string, time: string, madeBefore: Date) {
@@ -307,6 +317,19 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
             const [request] = await transaction.select({ details: whatsappRequests.details }).from(whatsappRequests).where(eq(whatsappRequests.number, reservation.number));
             notice = { ...turn.staff, previous: request && !request.details.type ? { area: request.details.area, address: request.details.address } : null };
           }
+        } else if (turn.staff.type === "barber_eta") {
+          // The barber is messaged once a day per client; staff are told every time.
+          const { visit } = turn.staff, barberChat = visit.barber.phone ? `${visit.barber.phone.slice(1)}@c.us` : null;
+          let barber: "told" | "told_earlier" | "no_phone" = "no_phone";
+          if (barberChat) {
+            const dayStart = new Date(`${new Date(now.getTime() + 3 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+03:00`);
+            const [earlier] = await transaction.select({ id: whatsappMessages.id }).from(whatsappMessages)
+              .where(and(eq(whatsappMessages.conversationId, conversation.id), eq(whatsappMessages.chatId, barberChat), gte(whatsappMessages.createdAt, dayStart))).limit(1);
+            barber = earlier ? "told_earlier" : "told";
+            if (!earlier) await transaction.insert(whatsappMessages).values({ ...outbound, audience: "staff", body: barberEtaMessage(visit, conversation.phone), idempotencyKey: `j4k-${randomUUID()}`, chatId: barberChat, action: { type: "barber_eta", reference: visit.reference, barber } });
+          }
+          notice = { ...turn.staff, barber };
+          action = { type: "barber_eta", reference: visit.reference, barber };
         } else action = turn.staff;
         await transaction.insert(whatsappMessages).values(staffChatIds.map(chatId => ({ ...outbound, audience: "staff" as const, body: staffMessage(notice, conversation.phone, requestNumber, earlierRequests), idempotencyKey: `j4k-${randomUUID()}`, chatId, action, requestNumber })));
       }

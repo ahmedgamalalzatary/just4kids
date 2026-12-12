@@ -43,6 +43,8 @@ export type WhatsAppStaffAction =
   | { type: "change"; text: string; reservation?: WhatsAppReservation }
   | { type: "talk" }
   | { type: "forward"; summary: string }
+  // barber: whether the barber was messaged now, already earlier that day, or has no number.
+  | { type: "barber_eta"; reference: string; barber: "told" | "told_earlier" | "no_phone" }
   | { type: "address_change"; requestNumber: number; reservation: WhatsAppReservation; area: string; address: WhatsAppAddress }
   | { type: "no_barber"; tried: string[]; details: WhatsAppRequestDetails };
 // Where one client is in the numbered menus.

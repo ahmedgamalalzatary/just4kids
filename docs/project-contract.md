@@ -115,7 +115,8 @@ Other rules:
 | A client books on WhatsApp: the barber (decided 2026-12-05) | The barber is chosen after the address: the code suggests one who is free and whose travel fits (the client's favorite first, then the least travel); the client accepts, picks another barber (at that time or another that day), or changes the day or time (decided 2026-12-07). When none can come, the client picks another time or day, keeping the extra service and address |
 | A client confirms a request whose number of children is auto-approved (decided 2026-12-05) | The reservation is created at once with the suggested barber and the client is told it is confirmed; staff get an info message. Areas marked "needs staff", a busy extra hour, or a refused reservation go to staff as usual |
 | A client confirms cancelling a reservation or a waiting request (decided 2026-12-05) | It is cancelled at once, the client is told, and staff get an alert that needs no action. Within the dashboard's "late cancellation hours" (Settings) before the reservation, it goes to staff for `yes` / `no` instead; empty hours means always at once |
-| A question the service text does not answer (prices, status, arrival time, complaints) | The AI says staff will be told and forwards a summary |
+| A question the service text does not answer (prices, status, complaints) | The AI says staff will be told and forwards a summary |
+| "Where is the barber?" with a booked reservation today that has not ended (decided 2026-12-12) | The barber's dashboard login number gets an English message (client, start time, reference, "contact the staff directly"), at most once a day per client; staff are told every time; the client gets a fixed answer. Asked even when the chat would restart (long silence, or a reminder whose reservation started). With no reservation today, staff only |
 | Staff reply from the phone holding the business number | The AI stops for that client until staff send `ai on +<number>` from the staff number |
 
 - A location-only address is saved with the area and the link; the other required address parts show "—" for staff to complete in the dashboard.
@@ -126,7 +127,7 @@ Other rules:
 - When the AI cannot answer (decided 2026-10-30), staff get one alert with the client's number and messages so they can contact the client; the client gets no automatic reply.
 - Duplicate or retried webhooks must not produce duplicate replies or duplicate staff messages.
 - Conversation messages are kept indefinitely.
-- No other automated reminders, notifications, or campaigns. Staff requests, forwards and alerts and the client's approval or rejection message are the only automatic messages besides the conversational replies.
+- No other automated reminders, notifications, or campaigns. Staff requests, forwards and alerts, the barber's "where are you" message, and the client's approval or rejection message are the only automatic messages besides the conversational replies.
 
 ### Integrations
 
