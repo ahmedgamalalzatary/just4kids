@@ -112,11 +112,12 @@ describe("WhatsApp flow", () => {
   it.each([
     ["menu", {}, "6", "language"],
     ["who", {}, "7", "menu"],
-    ["date", { who: "boy", children: 1 }, "4", "children"],
-    ["date", { who: "adults", adults: 1 }, "4", "adults"],
-    ["date", { who: "family", adults: 1, children: 1 }, "4", "children"],
+    ["extra", { who: "boy", children: 1 }, "8", "children"],
+    ["extra", { who: "adults", adults: 1 }, "8", "adults"],
+    ["extra", { who: "family", adults: 1, children: 1 }, "8", "children"],
+    ["date", { who: "boy", children: 1, extra: null }, "4", "extra"],
     ["time", { children: 1, date: "2026-11-01" }, "2", "date"],
-    ["extra", { ...chosen }, "8", "time"],
+    ["visitType", { ...chosen, extra: null }, "3", "time"],
     ["suggest", { ...chosenVisit, address }, "3", "address"],
     ["barber", { ...chosenVisit, address }, "3", "suggest"],
   ] as const)("goes back from %s", async (step, extra, choice, previous) => {
@@ -138,7 +139,7 @@ describe("WhatsApp flow", () => {
   });
 
   it("accepts Arabic digits in the menus", async () => {
-    expect((await walk(arabic, "١", "٢", "٣")).state).toMatchObject({ who: "girl", children: 3, step: "date" });
+    expect((await walk(arabic, "١", "٢", "٣", "٧")).state).toMatchObject({ who: "girl", children: 3, extra: null, step: "date" });
   });
 
   const atBarber = { step: "barber" as const, language: "en" as const, date: "2026-10-30" };
@@ -154,8 +155,8 @@ describe("WhatsApp flow", () => {
     expect(render({ ...atChoice, language: "ar" }, context)).toContain("أي حلاق تختار؟");
   });
 
-  it("asks for the day right after the kids, offering the next 7 days on which any barber is free", async () => {
-    const turn = await walk({ step: "children", language: "en", who: "boy" }, "1");
+  it("asks for the day right after the extra service, offering the next 7 days on which any barber is free", async () => {
+    const turn = await walk({ step: "children", language: "en", who: "boy" }, "1", "7");
     expect(turn.state).toMatchObject({ step: "date", children: 1, offered: ["2026-10-30", "2026-11-01", "2026-11-05"] });
     expect(turn.reply).toContain("📅 Preferred date:\n\n1. Fri 30 Oct\n2. Sun 1 Nov\n3. Thu 5 Nov\n4. Back to the previous step");
   });
@@ -173,10 +174,10 @@ describe("WhatsApp flow", () => {
     expect(turn.reply).toContain("no longer free");
   });
 
-  it("stays on the kids question when no barber is free in the next 7 days", async () => {
-    const turn = await advance({ step: "children", language: "en", who: "boy" }, "1", { ...context, free: {} }, noAi);
-    expect(turn.state.step).toBe("children");
-    expect(turn.reply).toBe("⚠️ No barber has free time for this visit in the next 7 days.\n\n🔢 How many kids?");
+  it("stays on the extra service question when no barber is free in the next 7 days", async () => {
+    const turn = await advance({ step: "extra", language: "en", who: "boy", children: 1 }, "7", { ...context, free: {} }, noAi);
+    expect(turn.state.step).toBe("extra");
+    expect(turn.reply).toMatch(/^⚠️ No barber has free time for this visit in the next 7 days\.\n\n💅 Any extra service\?/);
   });
 
   it("sends a client left on the old barber-first order to the day list", async () => {
@@ -193,8 +194,8 @@ describe("WhatsApp flow", () => {
 
   it("books one hour from the chosen start time without asking how long", async () => {
     const turn = await walk({ step: "time", language: "en", barber, date: "2026-10-30" }, "6");
-    expect(turn.state).toMatchObject({ step: "extra", startTime: "22:00", endTime: "23:00" });
-    expect(turn.reply).toContain("Any extra service?");
+    expect(turn.state).toMatchObject({ step: "visitType", startTime: "22:00", endTime: "23:00" });
+    expect(turn.reply).toContain("home or in a hospital?");
     expect(turn.reply).not.toContain("How long");
   });
 
@@ -209,7 +210,7 @@ describe("WhatsApp flow", () => {
     expect(taken.reply).toContain("no longer free");
     expect(taken.state.offered).toEqual(["16:00", "17:00", "19:00", "20:00", "21:00", "22:00"]);
     const kept = await advance({ step: "time", language: "en", barber, date: "2026-10-30", offered: ["15:00", "16:00"] }, "2", context, noAi);
-    expect(kept.state).toMatchObject({ step: "extra", startTime: "16:00", endTime: "17:00" });
+    expect(kept.state).toMatchObject({ step: "visitType", startTime: "16:00", endTime: "17:00" });
   });
 
   it("sends a client left on the old barber list of a day to that day's start times", async () => {
@@ -237,7 +238,7 @@ describe("WhatsApp flow", () => {
   });
 
   it("asks whether the visit is at home or in a hospital before the area", async () => {
-    const asked = await walk({ step: "extra", language: "en", ...chosen }, "7");
+    const asked = await walk({ step: "time", language: "en", ...chosen, extra: null }, "1");
     expect(asked.state.step).toBe("visitType");
     expect(asked.reply).toBe("🏠 Is this visit at home or in a hospital?\n\n1. Home\n2. Hospital\n3. Back to the previous step\n\nPlease choose the right number.");
     const home = await advance(asked.state, "1", context, noAi);
@@ -247,17 +248,17 @@ describe("WhatsApp flow", () => {
   });
 
   it("adds an hour for an extra service, and flags it once a barber busy in that hour is chosen", async () => {
-    const free = await walk({ step: "extra", language: "en", ...chosen }, "5");
+    const free = await walk({ step: "time", language: "en", ...chosen, extra: "blow_dry_styling" }, "1");
     expect(free.state).toMatchObject({ step: "visitType", extra: "blow_dry_styling", startTime: "16:00", endTime: "18:00" });
     expect(free.state.extraHourBusy).toBeUndefined();
     // 18:00 is taken, so 17:00 + one extra hour is not free; a one-hour visit is still sent, flagged for staff.
-    const busy = await walk({ step: "extra", language: "en", ...chosen, startTime: "17:00", endTime: "18:00" }, "6");
+    const busy = await walk({ step: "time", language: "en", ...chosen, extra: "wavy_hair" }, "2");
     expect(busy.state).toMatchObject({ extra: "wavy_hair", startTime: "17:00", endTime: "19:00" });
     const confirm = await walk({ ...busy.state, step: "address", visitType: "home", area: context.areas[0]! }, typedAddress, "1");
     expect(confirm.state).toMatchObject({ step: "confirm", barber: { id: "b1" }, extraHourBusy: true });
     const sent = await walk(confirm.state, "1");
     expect(sent.staff).toMatchObject({ type: "new_request", details: { extra: "wavy_hair", endTime: "19:00", extraHourBusy: true } });
-    const none = await walk({ ...busy.state, step: "extra" }, "7");
+    const none = await walk({ ...busy.state, step: "time", extra: null }, "2");
     expect(none.state).toMatchObject({ step: "visitType", extra: null, endTime: "18:00" });
     expect(none.state.extraHourBusy).toBeUndefined();
   });
@@ -265,31 +266,29 @@ describe("WhatsApp flow", () => {
   describe("two kids", () => {
     const twoKids = { language: "en" as const, who: "both" as const, children: 2, barber };
     it.each([2, 3])("offers only dates and start times with two free hours in a row for %i kids", async children => {
-      const dates = await walk({ step: "children", language: "en", who: "both" }, String(children));
+      const dates = await walk({ step: "children", language: "en", who: "both" }, String(children), "7");
       expect(dates.state.offered).toEqual(["2026-10-30"]);
       const times = await advance(dates.state, "1", context, noAi);
       expect(times.state).toMatchObject({ step: "time", offered: ["16:00", "19:00", "20:00", "21:00"] });
     });
     it("books two hours, and three with an extra service", async () => {
       const picked = await walk({ step: "time", ...twoKids, date: "2026-10-30" }, "2");
-      expect(picked.state).toMatchObject({ step: "extra", startTime: "19:00", endTime: "21:00" });
-      const extra = await advance(picked.state, "1", context, noAi);
-      expect(extra.state).toMatchObject({ step: "visitType", extra: "manicure_pedicure", endTime: "22:00" });
+      expect(picked.state).toMatchObject({ step: "visitType", startTime: "19:00", endTime: "21:00" });
+      // Three free hours in a row: from 19:00 and 20:00 only.
+      const times = await advance({ step: "date", ...twoKids, extra: "manicure_pedicure" }, "1", context, noAi);
+      expect(times.state.offered).toEqual(["19:00", "20:00"]);
+      const extra = await advance(times.state, "1", context, noAi);
+      expect(extra.state).toMatchObject({ step: "visitType", extra: "manicure_pedicure", startTime: "19:00", endTime: "22:00" });
       expect(extra.state.extraHourBusy).toBeUndefined();
-      const none = await walk({ ...extra.state, step: "extra" }, "7");
-      expect(none.state).toMatchObject({ step: "visitType", extra: null, endTime: "21:00" });
     });
     it("lists the barbers' other times when no barber is free for the third hour, keeping the extra service and the address", async () => {
-      // 16:00 and 17:00 are free, 18:00 is taken.
-      const atExtra: WhatsAppFlow = { step: "extra", ...twoKids, date: "2026-10-30", startTime: "16:00", endTime: "18:00" };
-      const withExtra = await advance(atExtra, "6", context, noAi);
-      expect(withExtra.state).toMatchObject({ step: "visitType", extra: "wavy_hair", endTime: "19:00" });
-      const back = await advance({ ...withExtra.state, step: "address", visitType: "home", area: context.areas[0]! }, typedAddress, context, noAi);
+      // 16:00 and 17:00 are free, 18:00 is taken (since the time was chosen).
+      const withExtra: WhatsAppFlow = { step: "address", ...twoKids, date: "2026-10-30", startTime: "16:00", endTime: "19:00", extra: "wavy_hair", visitType: "home", area: context.areas[0]! };
+      const back = await advance(withExtra, typedAddress, context, noAi);
       expect(back.state).toMatchObject({ step: "barberTimes", extra: "wavy_hair", address: { block: "3", street: "5", houseNumber: "12" }, offered: ["b1@19:00", "b1@20:00"] });
       expect(back.reply).toMatch(/^⚠️ No barber can reach you at 4 pm\. These barbers can come at other times on /);
       const again = await advance(back.state, "1", context, noAi);
       expect(again.state).toMatchObject({ step: "confirm", barber: { id: "b1" }, startTime: "19:00", endTime: "22:00" });
-      expect((await advance(atExtra, "7", context, noAi)).state).toMatchObject({ step: "visitType", extra: null, endTime: "18:00" });
     });
     it("books two hours for three kids too, and keeps one hour for one or four kids", async () => {
       expect((await walk({ step: "time", ...twoKids, children: 3, date: "2026-10-30" }, "2")).state).toMatchObject({ startTime: "19:00", endTime: "21:00" });
@@ -307,7 +306,8 @@ describe("WhatsApp flow", () => {
     const pick = (children: number, choice: string) => advance({ step: "time", ...kids, children, date: "2026-10-30" }, choice, table, noAi);
 
     it("rounds a row's minutes up to whole hours, and offers only start times free for all of them", async () => {
-      const dates = await advance({ step: "children", language: "en", who: "both" }, "1", table, noAi);
+      const extra = await advance({ step: "children", language: "en", who: "both" }, "1", table, noAi);
+      const dates = await advance(extra.state, "7", table, noAi);
       const times = await advance(dates.state, "1", table, noAi);
       expect(times.state).toMatchObject({ step: "time", offered: ["16:00", "19:00", "20:00", "21:00"] });
       expect((await pick(1, "2")).state).toMatchObject({ startTime: "19:00", endTime: "21:00" });
@@ -319,8 +319,8 @@ describe("WhatsApp flow", () => {
     });
 
     it("adds the extra service's hours", async () => {
-      const turn = await advance({ step: "extra", ...kids, children: 2, date: "2026-10-30", startTime: "19:00", endTime: "20:00" }, "1", table, noAi);
-      expect(turn.state).toMatchObject({ step: "visitType", extra: "manicure_pedicure", endTime: "22:00" });
+      const turn = await advance({ step: "time", ...kids, children: 2, date: "2026-10-30", extra: "manicure_pedicure" }, "3", table, noAi);
+      expect(turn.state).toMatchObject({ step: "visitType", extra: "manicure_pedicure", startTime: "19:00", endTime: "22:00" });
       expect(turn.state.extraHourBusy).toBeUndefined();
     });
 
@@ -345,7 +345,7 @@ describe("WhatsApp flow", () => {
 
   it("collects a full home request from a written address alone and hands it to staff once confirmed", async () => {
     const ask = vi.fn(async () => ({ reply: "", value: { block: "3", street: "5", houseNumber: "12" } }));
-    const typed = (await walk({ step: "menu", language: "en" }, "1", "1", "1", "1", "1", "4", "1", "hawally")).state;
+    const typed = (await walk({ step: "menu", language: "en" }, "1", "1", "1", "4", "1", "1", "1", "hawally")).state;
     expect(typed).toMatchObject({ step: "address", visitType: "home" });
     const suggested = await advance(typed, "block 3 street 5 house 12", context, ask);
     expect(suggested.state.step).toBe("suggest");
@@ -360,8 +360,8 @@ describe("WhatsApp flow", () => {
   });
 
   it("records no extra service for the no-service choice", async () => {
-    const turn = await walk({ step: "extra", language: "en", ...chosen }, "7");
-    expect(turn.state).toMatchObject({ step: "visitType", extra: null, endTime: "17:00" });
+    const turn = await walk({ step: "extra", language: "en", who: "boy", children: 1 }, "7");
+    expect(turn.state).toMatchObject({ step: "date", extra: null });
     const confirm = await walk({ ...atConfirm, step: "address", draft: { written: address } }, "https://www.google.com/maps?q=29.3,48.0", "1");
     expect(confirm.state.step).toBe("confirm");
     expect(confirm.reply).not.toContain("Extra service");
@@ -423,14 +423,14 @@ describe("WhatsApp flow", () => {
   });
 
   it("marks every child as special needs, and lets a client already asked about adults finish", async () => {
-    expect((await walk({ step: "who", language: "en" }, "4", "2")).state).toMatchObject({ who: "special", children: 2, step: "date" });
-    expect((await walk({ step: "adults", language: "en", who: "family" }, "1", "3")).state).toMatchObject({ adults: 1, children: 3, step: "date" });
+    expect((await walk({ step: "who", language: "en" }, "4", "2")).state).toMatchObject({ who: "special", children: 2, step: "extra" });
+    expect((await walk({ step: "adults", language: "en", who: "family" }, "1", "3")).state).toMatchObject({ adults: 1, children: 3, step: "extra" });
   });
 
   it("offers the medical condition service sixth, asks for the kids, and no longer offers adults", async () => {
     expect(render({ step: "who", language: "en" }, context)).toBe("👶 Who is this for?\n\n1. Boy\n2. Girl\n3. Baby\n4. Special needs\n5. Both (Girl & Boy)\n6. Medical condition service\n7. Back to the previous step\n\nPlease choose the right number.");
     expect(render({ step: "who", language: "ar" }, context)).toContain("6. خدمة حالة مرضية\n7. الرجوع للخطوة السابقة");
-    expect((await walk({ step: "who", language: "en" }, "6", "2")).state).toMatchObject({ who: "medical", children: 2, step: "date" });
+    expect((await walk({ step: "who", language: "en" }, "6", "2")).state).toMatchObject({ who: "medical", children: 2, step: "extra" });
     expect(render({ step: "who", language: "ar" }, context)).not.toContain("كبار");
   });
 
@@ -486,15 +486,15 @@ describe("WhatsApp flow", () => {
     const link = "https://maps.app.goo.gl/home";
     const savedAddress = { area: context.areas[0]!, address: { ...address, block: "3", street: "5", houseNumber: "12", floor: "2", mapsUrl: link } };
     const remembered: FlowContext = { ...context, savedAddress };
-    const atExtra: WhatsAppFlow = { step: "extra", language: "en", who: "boy", children: 1, ...chosen };
+    const atTime: WhatsAppFlow = { step: "time", language: "en", who: "boy", children: 1, ...chosen, extra: null };
     it("asks whether the last reservation's location is correct instead of home or hospital", async () => {
-      const turn = await advance(atExtra, "7", remembered, noAi);
+      const turn = await advance(atTime, "1", remembered, noAi);
       expect(turn.state.step).toBe("savedAddress");
       expect(turn.reply).toBe(`📍 Is this location correct?\nHawally, Block 3, Street 5, House 12, Floor 2\n${link}\n\n1. Yes\n2. No\n3. Back to the previous step\n\nPlease choose the right number.`);
-      expect((await advance({ ...atExtra, language: "ar" }, "7", remembered, noAi)).reply).toBe(`📍 هل هذا الموقع صحيح؟\nHawally، قطعة 3، شارع 5، منزل 12، دور 2\n${link}\n\n1. نعم\n2. لا\n3. الرجوع للخطوة السابقة\n\nبرجاء اختيار الرقم المناسب`);
+      expect((await advance({ ...atTime, language: "ar" }, "1", remembered, noAi)).reply).toBe(`📍 هل هذا الموقع صحيح؟\nHawally، قطعة 3، شارع 5، منزل 12، دور 2\n${link}\n\n1. نعم\n2. لا\n3. الرجوع للخطوة السابقة\n\nبرجاء اختيار الرقم المناسب`);
     });
     it("uses the saved address as a home visit on yes, and goes back to the question from the barber suggestion", async () => {
-      const offered = await advance(atExtra, "7", remembered, noAi);
+      const offered = await advance(atTime, "1", remembered, noAi);
       const suggested = await advance(offered.state, "1", remembered, noAi);
       expect(suggested.state).toMatchObject({ step: "suggest", visitType: "home", area: savedAddress.area, address: savedAddress.address });
       expect((await advance(suggested.state, "3", remembered, noAi)).state.step).toBe("savedAddress");
@@ -506,7 +506,7 @@ describe("WhatsApp flow", () => {
       expect((await advance(yes.state, "3", remembered, noAi)).state.step).toBe("suggest");
     });
     it("asks home or hospital on no, then a new area and written address", async () => {
-      const offered = await advance(atExtra, "7", remembered, noAi);
+      const offered = await advance(atTime, "1", remembered, noAi);
       const no = await advance(offered.state, "2", remembered, noAi);
       expect(no.state.step).toBe("visitType");
       expect((await advance(no.state, "3", remembered, noAi)).state.step).toBe("savedAddress");
@@ -518,18 +518,18 @@ describe("WhatsApp flow", () => {
       expect((await advance(typed.state, "3", remembered, noAi)).state.step).toBe("address");
       expect((await advance(no.state, "2", remembered, noAi)).state).toMatchObject({ step: "area", visitType: "hospital" });
     });
-    it("goes back from the question to the extra service", async () => {
-      const offered = await advance(atExtra, "7", remembered, noAi);
-      expect((await advance(offered.state, "3", remembered, noAi)).state.step).toBe("extra");
+    it("goes back from the question to the start times", async () => {
+      const offered = await advance(atTime, "1", remembered, noAi);
+      expect((await advance(offered.state, "3", remembered, noAi)).state.step).toBe("time");
     });
     it("asks home or hospital when there is no saved address", async () => {
-      const visitType = await advance(atExtra, "7", context, noAi);
+      const visitType = await advance(atTime, "1", context, noAi);
       expect(visitType.state.step).toBe("visitType");
-      expect((await advance(visitType.state, "3", context, noAi)).state.step).toBe("extra");
+      expect((await advance(visitType.state, "3", context, noAi)).state.step).toBe("time");
       expect((await advance(visitType.state, "1", context, noAi)).state.step).toBe("area");
     });
     it("asks home or hospital when the saved address is gone since the question was sent", async () => {
-      expect((await advance({ ...atExtra, step: "savedAddress", extra: null }, "1", context, noAi)).state.step).toBe("visitType");
+      expect((await advance({ ...atTime, step: "savedAddress" }, "1", context, noAi)).state.step).toBe("visitType");
     });
     it("picks the newest usable home address from the reservations, newest first", () => {
       const home = { area: "hawally", block: "3", street: "5", houseNumber: "12", buildingName: null, avenue: null, gate: "B", blueNumber: null, floor: null, apartment: null, mapsUrl: null };
@@ -1030,6 +1030,102 @@ describe("WhatsApp flow", () => {
     expect((await advance(atConfirm, "ok send it", context, skipped)).staff?.type).toBe("new_request");
     const count = vi.fn(async () => ({ reply: "", value: { count: 99 } }));
     expect((await advance({ step: "children", language: "en" }, "lots", context, count)).state.step).toBe("children");
+  });
+
+  describe("the extra services barber", () => {
+    // Heneer (b2) does the extra services: free at 16:00 and 17:00 on 30 October, and at 11:00 on 5 November. Lenny is the client's favorite.
+    const pinned: FlowContext = { ...context, extraBarberId: "b2", favoriteBarberId: "b1", free: { ...context.free, b2: { "2026-10-30": ["16:00", "17:00"], "2026-11-05": ["11:00", "12:00"] } } };
+    const kid: WhatsAppFlow = { step: "children", language: "en", who: "boy" };
+    const go = async (state: WhatsAppFlow, inputs: string[], at: FlowContext = pinned, ask = noAi) => {
+      let current = state, last;
+      for (const input of inputs) { last = await advance(current, input, at, ask); current = last.state; }
+      return last!;
+    };
+
+    it("asks for the extra service right after the number of kids, before the day", async () => {
+      const asked = await go(kid, ["1"]);
+      expect(asked.state).toMatchObject({ step: "extra", children: 1 });
+      expect(asked.reply).toContain("Any extra service?");
+      const adults = await go({ step: "adults", language: "en", who: "adults" }, ["2"]);
+      expect(adults.state).toMatchObject({ step: "extra", adults: 2 });
+    });
+
+    it("goes back from the day to the extra service, and from the extra service to the number of kids or adults", async () => {
+      const days = await go(kid, ["1", "7"]);
+      expect(days.state).toMatchObject({ step: "date", extra: null });
+      expect((await go(days.state, ["4"])).state.step).toBe("extra");
+      expect((await go({ ...days.state, step: "extra" }, ["8"])).state.step).toBe("children");
+      expect((await go({ step: "extra", language: "en", who: "adults", adults: 2 }, ["8"])).state.step).toBe("adults");
+    });
+
+    it("goes back from home or hospital, and from the saved address, to the start times", async () => {
+      expect((await go({ step: "visitType", language: "en", ...chosen, extra: null }, ["3"])).state.step).toBe("time");
+      const saved = { area: context.areas[0]!, address };
+      expect((await go({ step: "savedAddress", language: "en", ...chosen, extra: null }, ["3"], { ...pinned, savedAddress: saved })).state.step).toBe("time");
+    });
+
+    it("offers only the days and start times of the extra services barber, and books the extra hours", async () => {
+      const days = await go(kid, ["1", "1"]);
+      expect(days.state).toMatchObject({ step: "date", extra: "manicure_pedicure", offered: ["2026-10-30", "2026-11-05"] });
+      const times = await go(days.state, ["1"]);
+      expect(times.state).toMatchObject({ step: "time", offered: ["16:00", "17:00"] });
+      const picked = await go(times.state, ["1"]);
+      expect(picked.state).toMatchObject({ step: "visitType", startTime: "16:00", endTime: "18:00" });
+    });
+
+    it("suggests only that barber, without the choice of another one or a note about the favorite", async () => {
+      const suggested = await go({ ...atAddress, extra: "manicure_pedicure", endTime: "18:00" }, [typedAddress]);
+      expect(suggested.state.step).toBe("suggest");
+      expect(suggested.reply).toBe("💈 We suggest *Heneer* for your visit.\n\n1. OK, book with Heneer\n2. Change the day or time\n3. Back to the previous step\n\nPlease choose the right number.");
+      const confirm = await go(suggested.state, ["1"]);
+      expect(confirm.state).toMatchObject({ step: "confirm", barber: { id: "b2" }, extra: "manicure_pedicure" });
+      const sent = await go(confirm.state, ["1"]);
+      expect(sent.staff).toMatchObject({ type: "new_request", details: { barberId: "b2", barberName: "Heneer", extra: "manicure_pedicure", startTime: "16:00", endTime: "18:00" } });
+    });
+
+    it("keeps the visit with that barber when the client asks for another one by name", async () => {
+      const suggested = await go({ ...atAddress, extra: "manicure_pedicure", endTime: "18:00" }, [typedAddress]);
+      const asked = await go(suggested.state, ["Lenny"]);
+      expect(asked.state.step).toBe("suggest");
+      expect(asked.reply).toMatch(/^💅 Heneer does the extra services, so this visit is with Heneer\.\n\n💈 We suggest \*Heneer\*/);
+    });
+
+    it("offers every barber without an extra service", async () => {
+      const days = await go(kid, ["1", "7"]);
+      expect(days.state.offered).toEqual(["2026-10-30", "2026-11-01", "2026-11-05"]);
+      const suggested = await go({ ...atAddress }, [typedAddress]);
+      expect(suggested.reply).toContain("We suggest *Lenny*");
+    });
+
+    it("offers every barber when none is set, or the one set is no longer in the dashboard", async () => {
+      for (const at of [{ ...pinned, extraBarberId: null }, { ...pinned, extraBarberId: "gone" }]) {
+        const days = await go(kid, ["1", "1"], at);
+        expect(days.state.offered).toEqual(["2026-10-30", "2026-11-01", "2026-11-05"]);
+      }
+    });
+
+    describe("when that barber has no free time in the next 7 days", () => {
+      const full: FlowContext = { ...pinned, free: context.free };
+      it("offers to continue without the extra service, or to have the team contact the client", async () => {
+        const asked = await go(kid, ["1", "2"], full);
+        expect(asked.state).toMatchObject({ step: "extraFull", extra: "manicure" });
+        expect(asked.reply).toBe("💅 Sorry, Manicure only is fully booked for the next 7 days.\n\n1. Continue without the extra service\n2. Ask our team to contact me\n3. Back to the previous step\n\nPlease choose the right number.");
+        expect(render({ ...asked.state, language: "ar" }, full)).toContain("💅 عذراً، مانيكير فقط محجوزة بالكامل خلال الأيام السبعة القادمة.\n\n1. المتابعة بدون الخدمة الإضافية\n2. أريد أن يتواصل معي فريقكم\n3. الرجوع للخطوة السابقة");
+      });
+      it("continues with every barber's days without the extra service", async () => {
+        const days = await go(kid, ["1", "2", "1"], full);
+        expect(days.state).toMatchObject({ step: "date", extra: null, offered: ["2026-10-30", "2026-11-01", "2026-11-05"] });
+      });
+      it("stops and tells staff when the client wants the team to contact them", async () => {
+        const told = await go(kid, ["1", "2", "2"], full);
+        expect(told.reply).toBe("📞 We've told our team; they'll update you shortly.");
+        expect(told.state).toEqual({ step: "menu", language: null });
+        expect(told.staff).toEqual({ type: "forward", summary: "Wants an extra service (Manicure only), but Heneer has no free time for it in the next 7 days. Please contact the client." });
+      });
+      it("goes back to the extra services", async () => {
+        expect((await go(kid, ["1", "2", "3"], full)).state.step).toBe("extra");
+      });
+    });
   });
 });
 

@@ -1,4 +1,5 @@
 import { boolean, datetime, int, mysqlTable, varchar } from "drizzle-orm/mysql-core";
+import { employees } from "./organization.js";
 
 // System settings admins change in the dashboard: one row, id "main". No row means every setting has its default.
 export const appSettings = mysqlTable("app_settings", {
@@ -8,6 +9,8 @@ export const appSettings = mysqlTable("app_settings", {
   // The visit length for a number of children with no row in visit_lengths, and what an extra service adds.
   defaultVisitMinutes: int("default_visit_minutes").notNull().default(60),
   extraServiceMinutes: int("extra_service_minutes").notNull().default(60),
+  // The barber of every WhatsApp visit with an extra service; empty: any barber.
+  extraServiceBarberId: varchar("extra_service_barber_id", { length: 36 }).references(() => employees.accountId, { onDelete: "set null" }),
   updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
 });
 

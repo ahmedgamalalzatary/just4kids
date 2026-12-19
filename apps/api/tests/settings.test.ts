@@ -1,10 +1,13 @@
+import { randomInt, randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase } from "@just4kids/db";
-import { appSettings, loginAttempts, visitLengths } from "@just4kids/db/schema";
+import { accounts, appSettings, employees, loginAttempts, visitLengths } from "@just4kids/db/schema";
 import { createApp } from "../src/app.js";
 import { apiEnvSchema } from "../src/configs/env.js";
 import { createAuth } from "../src/modules/auth/index.js";
+import { hashPassword } from "../src/lib/password.js";
 
 const origin = "http://localhost:3000";
 const env = apiEnvSchema.parse({ NODE_ENV: "test", DATABASE_URL: process.env.DATABASE_URL, ADMIN_PHONE: "+96555551234", ADMIN_PASSWORD: "admin1234", AUTH_SECRET: "a".repeat(64), APP_ORIGIN: origin });
@@ -13,7 +16,9 @@ const auth = createAuth(connection, env);
 const app = createApp({ auth, connection, env });
 // The rows the migration starts with; other test files book with them, so they are put back afterwards.
 const startRows = [{ children: 1, minutes: 60, autoApprove: false }, { children: 2, minutes: 120, autoApprove: false }, { children: 3, minutes: 120, autoApprove: false }];
-const defaults = { lateCancellationHours: null, defaultVisitMinutes: 60, extraServiceMinutes: 60, visitLengths: startRows };
+const defaults = { lateCancellationHours: null, defaultVisitMinutes: 60, extraServiceMinutes: 60, extraServiceBarberId: null, visitLengths: startRows };
+// A barber to choose for the extra services.
+const barberId = randomUUID();
 
 async function adminSession() {
   const challenge = await request(app).get("/auth/csrf");
@@ -34,8 +39,17 @@ async function restore() {
   await connection.db.insert(visitLengths).values(startRows);
 }
 
-beforeAll(async () => { await connection.db.delete(loginAttempts); await restore(); await auth.initialize(); });
-afterAll(async () => { await restore(); await connection.pool.end(); });
+beforeAll(async () => {
+  await connection.db.delete(loginAttempts); await restore(); await auth.initialize();
+  const now = new Date();
+  await connection.db.insert(accounts).values({ id: barberId, phone: `+965${randomInt(70000000, 79999999)}`, role: "employee", passwordHash: await hashPassword("employee-password-123"), createdAt: now, updatedAt: now });
+  await connection.db.insert(employees).values({ accountId: barberId, displayName: "Heneer", createdAt: now, updatedAt: now });
+});
+afterAll(async () => {
+  await restore();
+  await connection.db.delete(employees).where(eq(employees.accountId, barberId)); await connection.db.delete(accounts).where(eq(accounts.id, barberId));
+  await connection.pool.end();
+});
 
 describe("system settings", () => {
   it("requires administrator authentication and a CSRF token for changes", async () => {
@@ -71,12 +85,28 @@ describe("system settings", () => {
     await restore();
   });
 
+  it("saves and clears the barber of the extra services, keeping the rest", async () => {
+    const put = await writer();
+    const saved = await put({ extraServiceBarberId: barberId });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({ ...defaults, extraServiceBarberId: barberId });
+    expect((await put({ lateCancellationHours: 6 })).body).toEqual({ ...defaults, lateCancellationHours: 6, extraServiceBarberId: barberId });
+    expect((await put({ extraServiceBarberId: null, lateCancellationHours: null })).body).toEqual(defaults);
+  });
+
+  it("refuses a barber who does not exist", async () => {
+    const put = await writer();
+    const unknown = await put({ extraServiceBarberId: randomUUID() });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.error.code).toBe("INVALID_INPUT");
+  });
+
   it("refuses invalid values and changes nothing", async () => {
     const put = await writer();
     const row = { children: 1, minutes: 60, autoApprove: false };
     for (const body of [
       ...[0, -1, 1.5, 169, "3"].map(lateCancellationHours => ({ lateCancellationHours })),
-      { defaultVisitMinutes: 45 }, { defaultVisitMinutes: 0 }, { defaultVisitMinutes: 510 }, { extraServiceMinutes: 20 }, { extraServiceMinutes: 270 },
+      { defaultVisitMinutes: 45 }, { defaultVisitMinutes: 0 }, { defaultVisitMinutes: 510 }, { extraServiceMinutes: 20 }, { extraServiceMinutes: 270 }, { extraServiceBarberId: "Heneer" },
       { visitLengths: [row, row] }, { visitLengths: [{ ...row, minutes: 75 }] }, { visitLengths: [{ ...row, children: 21 }] }, { visitLengths: [{ children: 1, minutes: 60 }] },
       { other: 1 }, {},
     ]) expect((await put(body)).status, JSON.stringify(body)).toBe(400);

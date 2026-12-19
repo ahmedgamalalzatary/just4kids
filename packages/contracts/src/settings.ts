@@ -11,6 +11,8 @@ const settingsShape = {
   // The length for a number of children with no row, and what an extra service adds (0: nothing).
   defaultVisitMinutes: halfHours(30, 480),
   extraServiceMinutes: halfHours(0, 240),
+  // The barber of every WhatsApp visit with an extra service (null: any barber).
+  extraServiceBarberId: z.uuid().nullable(),
   visitLengths: visitLengthsSchema,
 };
 // Only the settings sent change; visitLengths replaces the whole table.

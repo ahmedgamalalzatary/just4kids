@@ -33,7 +33,8 @@ export const DEFAULT_VISIT: VisitLengths = { lengths: [{ children: 1, minutes: 6
 // so a client asking where the barber is can be answered even after the start time has passed.
 export type BarberVisit = { reference: string; date: string; startTime: string; endTime: string; barber: { name: string; phone: string | null } };
 export type FlowTravel = { settings: TravelSettings; days: Record<string, Record<string, DayVisit[]>> };
-export type FlowContext = { travel?: FlowTravel; favoriteBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
+// extraBarberId: the barber of every visit with an extra service (dashboard settings); none, or one no longer in barbers, means any barber.
+export type FlowContext = { travel?: FlowTravel; favoriteBarberId?: string | null; extraBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
 export type StaffNotice =
   // automatic: set by the service when the request was auto-approved: the reservation it became.
   | { type: "new_request"; details: WhatsAppRequestDetails; automatic?: { bookingId: string; reference: string } }
@@ -60,7 +61,7 @@ const NO_CALLS: Record<"en" | "ar", string> = {
   en: "Sorry, we don't take calls or voice notes on this number. Please type or choose from the list:",
   ar: "عذراً، لا نستقبل المكالمات أو الرسائل الصوتية على هذا الرقم. يرجى الكتابة أو الاختيار من القائمة:",
 };
-const BOOKING_STEPS: WhatsAppFlowStep[] = ["who", "adults", "children", "date", "time", "extra", "visitType", "savedAddress", "area", "address", "suggest", "barber", "barberTimes", "confirm"];
+const BOOKING_STEPS: WhatsAppFlowStep[] = ["who", "adults", "children", "extra", "extraFull", "date", "time", "visitType", "savedAddress", "area", "address", "suggest", "barber", "barberTimes", "confirm"];
 /** True while a new booking is started and unfinished, and its one message was not sent yet; an address change is not a booking. */
 export const unfinishedBooking = (flow: WhatsAppFlow | null) => Boolean(flow && BOOKING_STEPS.includes(flow.step) && !flow.addressChange && !flow.nudged);
 type Language = "en" | "ar";
@@ -75,6 +76,8 @@ const copy = {
     am: "am", pm: "pm", noon: "pm",
     noDates: "⚠️ No barber has free time for this visit in the next 7 days.", taken: "⚠️ That time is no longer free. Please choose again.",
     extra: (hours: number) => `💅 Any extra service? It adds ${hours === 1 ? "one hour" : `${hours} hours`} to the visit.`, noExtra: "No service", extraLine: "💅 Extra service:",
+    extraFull: (service: string) => `💅 Sorry, ${service} is fully booked for the next 7 days.`, withoutExtra: "Continue without the extra service", teamContact: "Ask our team to contact me",
+    extraBarberOnly: (barber: string) => `💅 ${barber} does the extra services, so this visit is with ${barber}.`,
     suggest: (barber: string) => `💈 We suggest *${barber}* for your visit.`, suggestOk: (barber: string) => `OK, book with ${barber}`, otherBarber: "Choose another barber", changeTime: "Change the day or time",
     barberNotAt: (barber: string, time: string) => `⚠️ ${barber} is not available at ${time}.`, barberTimesOn: (barber: string, date: string) => `💈 ${barber}'s available times on ${date}:`,
     barberNotOn: (barber: string, date: string) => `⚠️ ${barber} is not available on ${date}, but is on these days:`, barberNotFree: (barber: string) => `⚠️ ${barber} is not available in the next 7 days.`,
@@ -122,7 +125,9 @@ const copy = {
     time: (date: string) => `⏰ أوقات البدء المتاحة يوم ${date}:`,
     am: "صباحاً", pm: "مساءً", noon: "ظهراً",
     noDates: "⚠️ لا يوجد حلاق متاح لهذه الزيارة خلال الأيام السبعة القادمة.", taken: "⚠️ هذا الوقت لم يعد متاحاً. اختر مرة أخرى.",
-    extra: (hours: number) => `💅 هل تريد خدمة إضافية؟ تضيف ${hours === 1 ? "ساعة" : hours === 2 ? "ساعتين" : `${hours} ساعات`} إلى مدة الزيارة.`, noExtra: "بدون خدمة", extraLine: "💅 خدمة إضافية:",
+    extra: (hours: number) => `💅 هل تريد خدمة إضافية؟ تضيف ${hours === 1 ? "ساعة" : hours === 2 ? "ساعتين" : `${hours} ساعات`} إلى مدة الزيارة.`,
+    extraFull: (service: string) => `💅 عذراً، ${service} محجوزة بالكامل خلال الأيام السبعة القادمة.`, withoutExtra: "المتابعة بدون الخدمة الإضافية", teamContact: "أريد أن يتواصل معي فريقكم",
+    extraBarberOnly: (barber: string) => `💅 ${barber} يقوم بالخدمات الإضافية، لذلك هذه الزيارة مع ${barber}.`, noExtra: "بدون خدمة", extraLine: "💅 خدمة إضافية:",
     suggest: (barber: string) => `💈 نقترح الحلاق *${barber}* لزيارتك.`, suggestOk: (barber: string) => `موافق، الحجز مع ${barber}`, otherBarber: "اختيار حلاق آخر", changeTime: "تغيير اليوم أو الوقت",
     barberNotAt: (barber: string, time: string) => `⚠️ ${barber} غير متاح الساعة ${time}.`, barberTimesOn: (barber: string, date: string) => `💈 الأوقات المتاحة مع ${barber} يوم ${date}:`,
     barberNotOn: (barber: string, date: string) => `⚠️ ${barber} غير متاح يوم ${date}، لكنه متاح في هذه الأيام:`, barberNotFree: (barber: string) => `⚠️ ${barber} غير متاح خلال الأيام السبعة القادمة.`,
@@ -214,6 +219,10 @@ function barberWindow(barberId: string, state: WhatsAppFlow, context: FlowContex
   const extraFree = hoursFrom(clock(hourOf(start) + hours), extraHours(context)).every(hour => free.includes(hour));
   return extraFree ? { extraBusy: false } : hours === 1 ? { extraBusy: true } : null;
 }
+/** The barber of a visit with an extra service, when one is set and still in the dashboard; undefined otherwise. */
+const extraBarber = (state: WhatsAppFlow, context: FlowContext) => state.extra && context.extraBarberId ? context.barbers.find(barber => barber.id === context.extraBarberId) : undefined;
+/** The barbers this visit can have: only the extra services barber for a visit with an extra service, else every barber. */
+const bookable = (state: WhatsAppFlow, context: FlowContext) => { const only = extraBarber(state, context); return only ? [only] : context.barbers; };
 /** The barber to put first: the one the client asked for by name in this booking, else their favorite. */
 const preferredBarberId = (state: WhatsAppFlow, context: FlowContext) => state.wantedBarberId ?? context.favoriteBarberId;
 type Candidate = { barber: FlowContext["barbers"][number]; minutes: number; extraBusy: boolean };
@@ -223,7 +232,7 @@ type Candidate = { barber: FlowContext["barbers"][number]; minutes: number; extr
  */
 function candidates(state: WhatsAppFlow, context: FlowContext, date = state.date!, start = state.startTime!): Candidate[] {
   const end = clock(hourOf(start) + visitHours(state, context) + (state.extra ? extraHours(context) : 0));
-  const found = context.barbers.flatMap(barber => {
+  const found = bookable(state, context).flatMap(barber => {
     const window = barberWindow(barber.id, state, context, date, start, true);
     if (!window) return [];
     const travel = state.area && context.travel
@@ -234,10 +243,13 @@ function candidates(state: WhatsAppFlow, context: FlowContext, date = state.date
   const rank = (candidate: Candidate) => candidate.barber.id === preferredBarberId(state, context) ? 0 : 1;
   return found.sort((a, b) => rank(a) - rank(b) || a.minutes - b.minutes);
 }
-/** The start times of a date at which some barber can come; once the address is known, the travel must fit too. */
+/**
+ * The start times of a date at which some barber this visit can have can come, for the extra service's hours too (asked before the day);
+ * once the address is known, the travel must fit too.
+ */
 function openStarts(state: WhatsAppFlow, context: FlowContext, date: string) {
-  const starts = [...new Set(context.barbers.flatMap(barber => barberFree(barber.id, context)[date] ?? []))].sort();
-  return starts.filter(start => state.area ? candidates(state, context, date, start).length > 0 : context.barbers.some(barber => barberWindow(barber.id, state, context, date, start, false)));
+  const barbers = bookable(state, context), starts = [...new Set(barbers.flatMap(barber => barberFree(barber.id, context)[date] ?? []))].sort();
+  return starts.filter(start => state.area ? candidates(state, context, date, start).length > 0 : barbers.some(barber => barberWindow(barber.id, state, context, date, start, true)));
 }
 /** A date is open when some barber has time for the visit that day; the barber is chosen after the address. */
 const openDates = (state: WhatsAppFlow, context: FlowContext) => bookingDays(context.now).filter(date => openStarts(state, context, date).length);
@@ -254,7 +266,7 @@ function barberTimes(state: WhatsAppFlow, context: FlowContext) {
     for (const { barber } of candidates(state, context, date, start)) byBarber.set(barber.id, [...byBarber.get(barber.id) ?? [], start]);
   }
   const rank = (id: string) => id === preferredBarberId(state, context) ? 0 : 1;
-  return context.barbers.filter(barber => byBarber.has(barber.id)).sort((a, b) => rank(a.id) - rank(b.id)).flatMap(barber => {
+  return bookable(state, context).filter(barber => byBarber.has(barber.id)).sort((a, b) => rank(a.id) - rank(b.id)).flatMap(barber => {
     const nearest = [...byBarber.get(barber.id)!].sort((a, b) => Math.abs(hourOf(a) - asked) - Math.abs(hourOf(b) - asked) || a.localeCompare(b)).slice(0, TIMES_PER_BARBER);
     return nearest.sort().map(start => `${barber.id}@${start}`);
   });
@@ -333,6 +345,7 @@ function options(state: WhatsAppFlow, context: FlowContext, language: Language):
   if (state.step === "date") return [...choices.map(date => dateLabel(date, language)), text.back];
   if (state.step === "time") return [...choices.map(time => hourLabel(time, language)), text.back];
   if (state.step === "extra") return [...extraValues.map(extra => extraLabel(extra, language)), text.noExtra, text.back];
+  if (state.step === "extraFull") return [text.withoutExtra, text.teamContact, text.back];
   if (state.step === "visitType") return [text.home, text.hospital, text.back];
   if (state.step === "savedAddress") return [text.savedYes, text.savedNo, text.back];
   if (state.step === "confirm") return [text.confirm, text.startOver, text.back];
@@ -375,7 +388,7 @@ function stepText(state: WhatsAppFlow, context: FlowContext, language: Language)
     case "children": return text.children;
     case "barber": return `${text.barber}\n\n${numbered(options(state, context, language))}`;
     case "suggest": {
-      const first = offeredBarbers(state, context)[0], preferred = context.barbers.find(barber => barber.id === preferredBarberId(state, context));
+      const first = offeredBarbers(state, context)[0], preferred = bookable(state, context).find(barber => barber.id === preferredBarberId(state, context));
       // The client is told when the barber they asked for, or their favorite, cannot come at that time.
       const missing = first && preferred && !offeredBarbers(state, context).includes(preferred) ? `${text.barberNotAt(barberName(preferred, language), hourLabel(state.startTime!, language))}\n\n` : "";
       return `${missing}${first ? text.suggest(barberName(first, language)) : text.noBarber}\n\n${numbered(options(state, context, language))}`;
@@ -385,6 +398,7 @@ function stepText(state: WhatsAppFlow, context: FlowContext, language: Language)
     case "time": return `${text.time(dateLabel(state.date!, language))}\n\n${numbered(options(state, context, language))}`;
     case "barberTimes": return `${text.noBarberAt(hourLabel(state.startTime!, language), dateLabel(state.date!, language))}\n\n${numbered(options(state, context, language))}`;
     case "extra": return `${text.extra(extraHours(context))}\n\n${numbered(options(state, context, language))}`;
+    case "extraFull": return `${text.extraFull(state.extra ? extraLabel(state.extra, language) : "")}\n\n${numbered(options(state, context, language))}`;
     case "visitType": return `${text.visitType}\n\n${numbered(options(state, context, language))}`;
     case "savedAddress": {
       const saved = context.savedAddress!, link = saved.address.mapsUrl;
@@ -460,14 +474,15 @@ function previousStep(state: WhatsAppFlow, hasSavedAddress: boolean): WhatsAppFl
     case "who": return "menu";
     case "branch": return "menu";
     case "noUpcoming": return "menu";
-    case "date": return state.who === "adults" ? "adults" : "children";
+    case "extra": return state.who === "adults" ? "adults" : "children";
+    case "extraFull": return "extra";
+    case "date": return "extra";
     case "time": return "date";
     case "suggest": return state.savedAddressUsed ? "savedAddress" : "address";
     case "barber": return "suggest";
     case "barberTimes": return "time";
-    case "extra": return "time";
-    case "visitType": return hasSavedAddress ? "savedAddress" : "extra";
-    case "savedAddress": return "extra";
+    case "visitType": return hasSavedAddress ? "savedAddress" : "time";
+    case "savedAddress": return "time";
     case "confirm": return "suggest";
     case "verify": return "menu";
     case "addressConfirm": return "address";
@@ -519,6 +534,8 @@ const BARBER_STEPS: WhatsAppFlowStep[] = ["suggest", "barber", "barberTimes"];
 /** The client asked for a barber by name: their nearest starts that day, else the days on which they can come; they are put first from then on. */
 function askForBarber(state: WhatsAppFlow, barber: FlowContext["barbers"][number], context: FlowContext): Turn {
   const language = state.language ?? "ar", text = copy[language], name = barberName(barber, language), day = dateLabel(state.date!, language);
+  const only = extraBarber(state, context);
+  if (only && only.id !== barber.id) return stay(state, context, text.extraBarberOnly(barberName(only, language)));
   const wanted: WhatsAppFlow = { ...state, wantedBarberId: barber.id };
   const times = barberTimes(wanted, context).filter(key => splitBarberTime(key).barberId === barber.id);
   if (times.length) {
@@ -530,9 +547,13 @@ function askForBarber(state: WhatsAppFlow, barber: FlowContext["barbers"][number
   const next: WhatsAppFlow = { ...wanted, step: "date", resume: state.step, offered: days };
   return { state: next, reply: `${text.barberNotOn(name, day)}\n\n${numbered(options(next, context, language))}\n\n${text.pick}` };
 }
-/** After the head count: the days on which some barber has time for a visit of that size. */
+/**
+ * After the head count and the extra service: the days on which a barber this visit can have has time for it. When the extra services
+ * barber has none, the client can go on without the extra service or have the team contact them.
+ */
 function toDates(state: WhatsAppFlow, context: FlowContext): Turn {
-  return openDates(state, context).length ? move(state, "date", context) : stay(state, context, copy[state.language ?? "ar"].noDates);
+  if (openDates(state, context).length) return move(state, "date", context);
+  return extraBarber(state, context) ? move(state, "extraFull", context) : stay(state, context, copy[state.language ?? "ar"].noDates);
 }
 
 /** Applies a menu number; null when the number is not one of the step's options. */
@@ -610,19 +631,21 @@ function applyChoice(state: WhatsAppFlow, choice: number, context: FlowContext):
       return pickDate(state, value!, context);
     case "time": {
       if (!openStarts(state, context, state.date!).includes(value!)) return stay(state, context, copy[language].taken);
-      const end = hourOf(value!) + visitHours(state, context);
+      const picked: WhatsAppFlow = { ...state, startTime: value!, endTime: clock((hourOf(value!) + visitHours(state, context) + (state.extra ? extraHours(context) : 0)) % 24) };
       // Sent back after the address because no barber could come: the extra service and the address are kept, and a barber is suggested again.
-      if (state.address) return toSuggest({ ...state, startTime: value!, endTime: clock((end + (state.extra ? extraHours(context) : 0)) % 24) }, context);
-      return move({ ...state, startTime: value!, endTime: clock(end) }, "extra", context);
-    }
-    case "extra": {
-      const extra = extraValues[choice - 1] ?? null, end = hourOf(state.startTime!) + visitHours(state, context);
-      const rest = { ...state };
-      delete rest.extraHourBusy;
+      if (state.address) return toSuggest(picked, context);
       // A returning client is asked whether the last reservation's location is right, not home or hospital.
-      const where = context.savedAddress ? "savedAddress" : "visitType";
-      return move({ ...rest, extra, endTime: clock((end + (extra ? extraHours(context) : 0)) % 24) }, where, context);
+      return move(picked, context.savedAddress ? "savedAddress" : "visitType", context);
     }
+    // Asked before the day, so the days and times offered are those of the barbers this visit can have.
+    case "extra": {
+      const next: WhatsAppFlow = { ...state, extra: extraValues[choice - 1] ?? null };
+      delete next.extraHourBusy;
+      return toDates(next, context);
+    }
+    case "extraFull":
+      if (choice === 1) return toDates({ ...state, extra: null }, context);
+      return { state: finished, reply: copy[language].staffTold, staff: { type: "forward", summary: `Wants an extra service (${extraLabel(state.extra!, "en")}), but ${extraBarber(state, context)?.name ?? "the extra services barber"} has no free time for it in the next 7 days. Please contact the client.` } };
     case "visitType": {
       const visitType = choice === 1 ? "home" as const : "hospital" as const;
       const next = { ...state, visitType };
@@ -647,8 +670,8 @@ function applyChoice(state: WhatsAppFlow, choice: number, context: FlowContext):
 
 function applyCount(state: WhatsAppFlow, count: number, context: FlowContext): Turn {
   if (!Number.isInteger(count) || count < 1 || count > 50) return stay(state, context, copy[state.language ?? "ar"].countInvalid);
-  if (state.step === "adults") return state.who === "family" ? move({ ...state, adults: count }, "children", context) : toDates({ ...state, adults: count }, context);
-  return toDates({ ...state, children: count }, context);
+  if (state.step === "adults") return move({ ...state, adults: count }, state.who === "family" ? "children" : "extra", context);
+  return move({ ...state, children: count }, "extra", context);
 }
 
 type WrittenInput = { [Key in keyof Omit<WhatsAppAddress, "mapsUrl">]?: string | null | undefined };

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useSettings, useUpdateSettings } from "@/lib/api/hooks";
+import { useEmployees, useSettings, useUpdateSettings } from "@/lib/api/hooks";
 
 const HOURS_ERROR = "Enter a whole number of hours from 1 to 168, or leave it empty.";
 const ROWS_ERROR = "Each number of children can have one row only, from 0 to 20.";
@@ -120,6 +120,34 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
   );
 }
 
+/** The barber of every WhatsApp visit with an extra service; empty lets any barber take it. */
+function ExtraBarberForm({ saved }: { saved: string | null }) {
+  const update = useUpdateSettings();
+  const employees = useEmployees();
+  const [barberId, setBarberId] = useState(saved ?? "");
+  // A disabled barber stays listed while chosen, so the saved choice is shown as it is.
+  const barbers = (employees.data ?? []).filter(employee => employee.enabled || employee.id === saved);
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    update.mutate({ extraServiceBarberId: barberId || null }, { onSuccess: () => toast.success("Extra services barber saved") });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="grid max-w-sm gap-4">
+      <Field label="Extra services barber" hint="A WhatsApp visit with an extra service is booked only with this barber, on their free days and times. If they are disabled, any barber can take it.">
+        <select className={selectClass} value={barberId} disabled={employees.isPending} onChange={event => setBarberId(event.target.value)}>
+          <option value="">Any barber</option>
+          {barbers.map(barber => <option key={barber.id} value={barber.id}>{barber.displayName}{barber.enabled ? "" : " (disabled)"}</option>)}
+        </select>
+      </Field>
+      {employees.isError ? <p role="alert" className="text-sm text-destructive">Could not load the barbers.</p> : null}
+      <FormAlert error={update.error} />
+      <div><Button type="submit" disabled={update.isPending || employees.isPending}>Save extra services barber</Button></div>
+    </form>
+  );
+}
+
 function SettingsScreen() {
   const settings = useSettings();
   return (
@@ -140,6 +168,13 @@ function SettingsScreen() {
               <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). WhatsApp offers whole hours, so a half hour is rounded up there. Auto-approve books a confirmed WhatsApp request at once with the suggested barber, unless its area needs staff (Areas page).</CardDescription>
             </CardHeader>
             <CardContent><VisitLengthsForm saved={settings.data} /></CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Extra services</CardTitle>
+              <CardDescription>On WhatsApp the client chooses the extra service before the day, so the days and times offered are the chosen barber&apos;s only.</CardDescription>
+            </CardHeader>
+            <CardContent><ExtraBarberForm saved={settings.data.extraServiceBarberId} /></CardContent>
           </Card>
         </div>
       )}

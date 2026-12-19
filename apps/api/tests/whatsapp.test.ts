@@ -208,8 +208,9 @@ describe("WhatsApp webhook", () => {
 });
 
 // Walks a client from the first message to the start-time list of a day (the barber is suggested after the address), using another day when the wanted time is taken.
-async function toTimes(phone: string, wanted?: string) {
-  for (const text of ["مرحبا", "1", "1", "1", "1"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+// The extra service is asked right after the number of kids, before the day ("7": none).
+async function toTimes(phone: string, wanted?: string, extra = "7") {
+  for (const text of ["مرحبا", "1", "1", "1", "1", extra]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
   for (const dateChoice of ["4", "5", "6", "7"]) {
     await deliver(h.app, payload(phone, dateChoice)); await h.whatsapp.idle();
     if (!wanted || timeOption(wanted)) return;
@@ -225,10 +226,10 @@ const listOption = (label: string) => new RegExp(`^(\\d+)\\. ${label}$`, "m").ex
 const timeOption = listOption;
 // Labeled address details can arrive in any order, with a Maps link in the same message.
 async function toConfirm(phone: string, time = nextWindow(), extra = "7") {
-  await toTimes(phone, time);
+  await toTimes(phone, time, extra);
   const chosen = timeOption(time);
   if (!chosen) throw new Error(`Time "${time}" was not offered. Last message:\n${h.sent.at(-1)?.text}`);
-  for (const text of [chosen, extra, "1", areaName]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+  for (const text of [chosen, "1", areaName]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
   await deliver(h.app, payload(phone, "floor 2 gate B house 12 blue number 123 block 3 street 5 https://www.google.com/maps?q=29.3,48.0")); await h.whatsapp.idle();
   await acceptSuggestion(phone);
 }
@@ -487,6 +488,25 @@ describe("staff approval", () => {
     expect(Number(details.endTime.slice(0, 2)) - Number(details.startTime.slice(0, 2))).toBe(3);
   });
 
+  it("offers a visit with an extra service only with the dashboard's extra services barber", async () => {
+    // A barber with no working days, so an extra service has no free time this week.
+    const onlyId = randomUUID(), now = new Date();
+    await connection.db.insert(accounts).values({ id: onlyId, phone: `+965${randomInt(70000000, 79999999)}`, role: "employee", passwordHash: "x", createdAt: now, updatedAt: now });
+    await connection.db.insert(employees).values({ accountId: onlyId, displayName: "Extra services", createdAt: now, updatedAt: now });
+    try {
+      await connection.db.insert(appSettings).values({ id: "main", extraServiceBarberId: onlyId, updatedAt: now });
+      const { phone } = client();
+      for (const text of ["مرحبا", "1", "1", "1", "1", "1"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+      expect(h.sent.at(-1)!.text).toMatch(/^💅 Sorry, Manicure \+ Pedicure is fully booked for the next 7 days\./);
+      // Without the extra service, every barber's days are offered.
+      await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
+      expect(h.sent.at(-1)!.text).toMatch(/^📅 Preferred date:/);
+    } finally {
+      await connection.db.delete(appSettings);
+      await connection.db.delete(employees).where(eq(employees.accountId, onlyId)); await connection.db.delete(accounts).where(eq(accounts.id, onlyId));
+    }
+  });
+
   it("offers the address of the client's last reservation next time, and books with it on yes", async () => {
     const { phone } = client();
     await fromStaff(`yes ${await confirmed(phone)}`);
@@ -494,8 +514,8 @@ describe("staff approval", () => {
     await connection.db.update(bookings).set({ visitStatus: "completed" }).where(eq(bookings.id, (await stored(phone)).requests[0]!.bookingId!));
     const time = nextWindow();
     await toTimes(phone, time);
-    // No home-or-hospital question: the saved location is offered right after the extra service.
-    for (const text of [timeOption(time)!, "7"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+    // No home-or-hospital question: the saved location is offered right after the start time.
+    for (const text of [timeOption(time)!]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
     expect(h.sent.at(-1)!.text).toBe(`📍 Is this location correct?\n${areaName}, Block 3, Street 5, House 12, Floor 2, Gate B, Blue number 123\nhttps://www.google.com/maps?q=29.3,48.0\n\n1. Yes\n2. No\n3. Back to the previous step\n\nPlease choose the right number.`);
     for (const text of ["1", "1"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
     expect((await stored(phone)).requests.at(-1)!.details).toMatchObject({ area: areaName, address: { block: "3", street: "5", houseNumber: "12", floor: "2", gate: "B", blueNumber: "123", mapsUrl: "https://www.google.com/maps?q=29.3,48.0" } });
@@ -508,7 +528,7 @@ describe("staff approval", () => {
     const { phone } = client();
     const time = nextWindow();
     await toTimes(phone, time);
-    for (const text of [timeOption(time)!, "7", "2", areaName]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+    for (const text of [timeOption(time)!, "2", areaName]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
     h.answer({ reply: "", value: { wing: "B", floor: "3", room: "7" }, forward: null });
     await deliver(h.app, payload(phone, "wing B floor 3 room 7")); await h.whatsapp.idle();
     await acceptSuggestion(phone);
@@ -876,7 +896,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     await connection.db.update(bookings).set({ visitStatus: "completed" }).where(eq(bookings.id, booking.id));
     const time = nextWindow();
     await toTimes(phone, time);
-    await send(phone, timeOption(time)!, "7");
+    await send(phone, timeOption(time)!);
     expect(h.sent.at(-1)!.text).toContain(`📍 Is this location correct?\n${areaName}, Block 7, Street 9, House 1\n`);
   });
 
@@ -922,7 +942,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     const toSuggestion = async (who: string) => {
       const time = nextWindow();
       await toTimes(who, time);
-      for (const text of [timeOption(time)!, "7", "1", areaName, "block 3, street 5, house 12"]) { await deliver(h.app, payload(who, text)); await h.whatsapp.idle(); }
+      for (const text of [timeOption(time)!, "1", areaName, "block 3, street 5, house 12"]) { await deliver(h.app, payload(who, text)); await h.whatsapp.idle(); }
     };
     try {
       await toSuggestion(phone);
@@ -1066,7 +1086,7 @@ describe("unfinished booking message", () => {
     expect(to(chatId)).toEqual([expect.objectContaining({ chatId, text })]);
     // The booking goes on where it stopped, and is not reminded again.
     await send(phone, "1");
-    expect((await stored(phone)).conversation!.flow).toMatchObject({ step: "date", children: 1, nudged: true });
+    expect((await stored(phone)).conversation!.flow).toMatchObject({ step: "extra", children: 1, nudged: true });
     h.sent.length = 0;
     h.advance(10 * 60_000);
     await sweep();

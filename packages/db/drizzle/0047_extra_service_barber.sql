@@ -1,0 +1,2 @@
+ALTER TABLE `app_settings` ADD `extra_service_barber_id` varchar(36);--> statement-breakpoint
+ALTER TABLE `app_settings` ADD CONSTRAINT `app_settings_extra_service_barber_id_employees_account_id_fk` FOREIGN KEY (`extra_service_barber_id`) REFERENCES `employees`(`account_id`) ON DELETE set null ON UPDATE no action;

@@ -330,6 +330,13 @@
       "when": 1796448164428,
       "tag": "0046_travel_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "5",
+      "when": 1797705339915,
+      "tag": "0047_extra_service_barber",
+      "breakpoints": true
     }
   ]
 }

@@ -7,7 +7,7 @@ import { sessionKey } from "@/lib/api/session";
 
 const startRows = [{ children: 1, minutes: 60, autoApprove: false }, { children: 2, minutes: 120, autoApprove: false }];
 function mount(initial: number | null) {
-  let settings: Record<string, unknown> = { lateCancellationHours: initial, defaultVisitMinutes: 60, extraServiceMinutes: 60, visitLengths: startRows };
+  let settings: Record<string, unknown> = { lateCancellationHours: initial, defaultVisitMinutes: 60, extraServiceMinutes: 60, extraServiceBarberId: null, visitLengths: startRows };
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === "/api/settings" && init?.method === "PUT") {
@@ -15,6 +15,7 @@ function mount(initial: number | null) {
       return new Response(JSON.stringify(settings));
     }
     if (url === "/api/settings") return new Response(JSON.stringify(settings));
+    if (url === "/api/employees") return new Response(JSON.stringify({ employees: [] }));
     throw new Error(`Unexpected request ${url}`);
   });
   vi.stubGlobal("fetch", fetch);

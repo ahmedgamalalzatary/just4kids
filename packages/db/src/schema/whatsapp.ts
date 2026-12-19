@@ -54,7 +54,7 @@ export type WhatsAppStaffAction =
 // reservation is no longer used; older saved chats may still be on it and go back to the menu.
 // suggest offers the barber the code chose once the address is known (barber lists the others who can come).
 // barberTimes lists barbers with their other start times that day, when no barber can come at the time chosen.
-export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm" | "suggest" | "barberTimes";
+export type WhatsAppFlowStep = "language" | "menu" | "who" | "adults" | "children" | "barber" | "date" | "time" | "extra" | "visitType" | "savedAddress" | "area" | "address" | "confirm" | "change" | "branch" | "reservations" | "reservation" | "cancelConfirm" | "noUpcoming" | "reminder" | "verify" | "addressConfirm" | "suggest" | "barberTimes" | "extraFull";
 export type WhatsAppFlow = {
   step: WhatsAppFlowStep; language: "en" | "ar" | null;
   // The step to return to after the client changes language in the middle of a booking, or backs out of changing the day or time.
