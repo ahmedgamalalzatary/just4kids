@@ -7,11 +7,12 @@ const booking = (visitStatus: "booked" | "arrived" | "completed" | "cancelled" |
 const at = (kuwaitTime: string) => new Date(`2026-10-10T${kuwaitTime}:00.000+03:00`);
 
 describe("visit rules", () => {
-  it("offers arrival only after the reserved start and no-show only after the end", () => {
+  it("offers arrival and completion only after the reserved start and no-show only after the end", () => {
     expect(visitActions(booking("booked"), at("09:59"))).toEqual([
-      { status: "arrived", allowed: false }, { status: "no_show", allowed: false }, { status: "cancelled", allowed: true },
+      { status: "arrived", allowed: false }, { status: "completed", allowed: false }, { status: "no_show", allowed: false }, { status: "cancelled", allowed: true },
     ]);
     expect(visitActions(booking("booked"), at("10:00")).find(action => action.status === "arrived")?.allowed).toBe(true);
+    expect(visitActions(booking("booked"), at("10:00")).find(action => action.status === "completed")?.allowed).toBe(true);
     expect(visitActions(booking("booked"), at("11:00")).find(action => action.status === "no_show")?.allowed).toBe(true);
   });
 

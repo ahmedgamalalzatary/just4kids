@@ -10,7 +10,7 @@ export type VisitAction = { status: "arrived" | "completed" | "no_show" | "cance
 export function visitActions(booking: BookingTiming, now: Date = new Date()): VisitAction[] {
   const started = now >= kuwaitInstant(booking.date, booking.startTime);
   const ended = now >= kuwaitInstant(booking.date, booking.endTime);
-  if (booking.visitStatus === "booked") return [{ status: "arrived", allowed: started }, { status: "no_show", allowed: ended }, { status: "cancelled", allowed: true }];
+  if (booking.visitStatus === "booked") return [{ status: "arrived", allowed: started }, { status: "completed", allowed: started }, { status: "no_show", allowed: ended }, { status: "cancelled", allowed: true }];
   if (booking.visitStatus === "arrived") return [{ status: "completed", allowed: started }, { status: "no_show", allowed: ended }, { status: "cancelled", allowed: true }];
   return [];
 }

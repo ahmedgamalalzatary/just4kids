@@ -70,6 +70,10 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
 export const barberEtaMessage = (visit: BarberVisit, phone: string) =>
   `Client ${phone} with the reservation at ${visit.startTime} today (${visit.reference}) wants to know where you are. Please contact the staff directly.`;
 
+/** The Arabic message to staff when the barber marks a reservation completed. */
+export const visitCompletedMessage = (visit: { reference: string; phone: string; barber: string; date: string; startTime: string; endTime: string }) =>
+  ["✅ تم إنجاز الحجز", `العميل: ${visit.phone}`, `الحجز: ${visit.reference}`, `الحلاق: ${visit.barber}`, `التاريخ: ${visit.date}`, `الوقت: ${visit.startTime} - ${visit.endTime}`, "", "لا يلزم أي إجراء."].join("\n");
+
 /** The English alert sent to the staff number when the AI cannot answer a client. */
 export function aiFailureMessage(phone: string, reason: string, texts: string[]) {
   return ["WhatsApp AI could not answer", `Client: ${phone}`, `Reason: ${reason}`, "The client got no reply. Please contact them.", "Client's messages:", ...texts].join("\n");

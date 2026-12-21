@@ -6,6 +6,7 @@ import type { createDatabase } from "@just4kids/db";
 import type { WhatsAppSettings } from "../../configs/env.js";
 import { deny } from "../../lib/security.js";
 import { createAi } from "./ai.js";
+import type { Transaction } from "../availability/availability.repository.js";
 import { createBookingRepository } from "../bookings/booking.repository.js";
 import { createVisitService } from "../bookings/visit.service.js";
 import { createSettingsRepository } from "../settings/index.js";
@@ -83,6 +84,11 @@ export function createWhatsApp(connection: ReturnType<typeof createDatabase>, se
     /** Resumes stored work now and then sweeps for retries. */
     start() { void track(sweep()); timer = setInterval(() => { void track(sweep()); }, SWEEP_MS); timer.unref(); },
     async stop() { clearInterval(timer); await Promise.all(running); },
+    /** Tells staff that a barber completed a visit: queued with the visit's change, then sent without holding up the barber (the sweep retries). */
+    visitCompleted: {
+      queue: (transaction: Transaction, bookingId: string) => service.queueVisitCompleted(transaction, bookingId),
+      send(conversationIds: string[]) { for (const id of conversationIds) void track(service.process(id, false)); },
+    },
     /** Processes every conversation whose work is due. */
     drain,
     /** Queues the reservation-day reminders that are due. */

@@ -11,7 +11,7 @@ import { isWindowAvailable } from "../availability/availability.service.js";
 import { serializeBooking } from "./booking.service.js";
 
 const blocking = new Set<VisitStatus>(["booked", "arrived", "completed"]);
-const allowed: Partial<Record<VisitStatus, VisitStatus[]>> = { booked: ["arrived", "cancelled", "no_show"], arrived: ["completed", "cancelled", "no_show"] };
+const allowed: Partial<Record<VisitStatus, VisitStatus[]>> = { booked: ["arrived", "completed", "cancelled", "no_show"], arrived: ["completed", "cancelled", "no_show"] };
 // Older bookings may predate visit events; creation is still recoverable from their creator and timestamp.
 export function serializeVisitHistory(booking: Pick<typeof bookings.$inferSelect, "id" | "createdBy" | "createdAt">, rows: (typeof bookingVisitEvents.$inferSelect)[]) {
   const events = rows.map(event => visitEventResponseSchema.parse({ ...event, occurredAt: event.occurredAt.toISOString() }));
@@ -22,7 +22,9 @@ export function serializeVisitHistory(booking: Pick<typeof bookings.$inferSelect
   }));
   return events;
 }
-export function createVisitService(connection: ReturnType<typeof createDatabase>) {
+/** Tells staff when a barber completes a visit: queue joins the visit's transaction and returns what to send once it committed. */
+export type VisitCompletedNotifier = { queue: (transaction: Transaction, bookingId: string) => Promise<string[]>; send: (queued: string[]) => void };
+export function createVisitService(connection: ReturnType<typeof createDatabase>, completed?: VisitCompletedNotifier) {
   const { db } = connection;
   // after: runs in the same transaction once the status changed, so its own records commit or roll back with it.
   async function change(id: string, input: VisitTransition | VisitCorrection, account: Pick<Account, "id" | "role">, correction: boolean, after?: (transaction: Transaction) => Promise<void>) {
@@ -57,7 +59,15 @@ export function createVisitService(connection: ReturnType<typeof createDatabase>
     });
   }
   return {
-    transition: (id: string, body: unknown, account: Account) => change(id, visitTransitionSchema.parse(body), account, false),
+    async transition(id: string, body: unknown, account: Account) {
+      const input = visitTransitionSchema.parse(body);
+      // Only the barber's own completion is news to staff; the administrator is staff.
+      if (!completed || input.status !== "completed" || account.role !== "employee") return change(id, input, account, false);
+      let queued: string[] = [];
+      const booking = await change(id, input, account, false, async transaction => { queued = await completed.queue(transaction, id); });
+      completed.send(queued);
+      return booking;
+    },
     /** Cancels a reservation for a client's WhatsApp cancellation that staff approved, recorded as the administrator. */
     async cancelForClient(id: string, administratorId: string, reason: string, after: (transaction: Transaction) => Promise<void>) {
       const [booking] = await db.select({ version: bookings.visitVersion }).from(bookings).where(eq(bookings.id, id));

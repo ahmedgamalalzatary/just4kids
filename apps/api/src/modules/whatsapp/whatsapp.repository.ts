@@ -8,7 +8,7 @@ import type { Transaction } from "../availability/availability.repository.js";
 import { freeWholeHours } from "../availability/availability.service.js";
 import type { Inbound, OwnMessage } from "./openwa.js";
 import type { BarberVisit, Turn } from "./flow.js";
-import { barberEtaMessage } from "./messages.js";
+import { barberEtaMessage, visitCompletedMessage } from "./messages.js";
 import { serializeBooking } from "../bookings/booking.service.js";
 import { unfinishedBooking } from "./flow.js";
 import { staffMessage } from "./messages.js";
@@ -143,6 +143,19 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
         await transaction.update(whatsappConversations).set({ flow: state, updatedAt: now }).where(eq(whatsappConversations.id, conversation!.id));
         await transaction.insert(whatsappMessages).values({ conversationId: conversation!.id, direction: "outbound", audience: "client", status: "pending", turnId: randomUUID(), body: reply, idempotencyKey: `${OUR_KEY}${randomUUID()}`, chatId: conversation!.chatId, createdAt: now });
       }).then(() => true, (error: unknown) => { if (error instanceof TransactionRollbackError) return false; throw error; });
+    },
+    /** Inside the visit's transaction: queues the completed message in each staff number's own chat, so a client who never wrote needs none. Returns those chats. */
+    async queueVisitCompleted(transaction: Transaction, bookingId: string, staff: { phone: string; chatId: string }[], now: Date) {
+      const [visit] = await transaction.select({ reference: bookings.reference, date: bookings.date, startTime: bookings.startTime, endTime: bookings.endTime, barber: employees.displayName, phone: clients.phone })
+        .from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId)).innerJoin(employees, eq(employees.accountId, bookings.employeeId)).where(eq(bookings.id, bookingId));
+      const body = visitCompletedMessage(visit!), conversationIds: string[] = [];
+      for (const { phone, chatId } of staff) {
+        await transaction.insert(whatsappConversations).values({ id: randomUUID(), phone, chatId, createdAt: now, updatedAt: now }).onDuplicateKeyUpdate({ set: { phone } });
+        const [conversation] = await transaction.select({ id: whatsappConversations.id }).from(whatsappConversations).where(eq(whatsappConversations.phone, phone));
+        await transaction.insert(whatsappMessages).values({ conversationId: conversation!.id, direction: "outbound", audience: "staff", status: "pending", turnId: randomUUID(), body, idempotencyKey: `${OUR_KEY}${randomUUID()}`, chatId, createdAt: now });
+        conversationIds.push(conversation!.id);
+      }
+      return conversationIds;
     },
     /** The barbers, areas and salon branches the menus offer, always read from the dashboard's data. */
     async options() {

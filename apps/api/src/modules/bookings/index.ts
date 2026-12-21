@@ -8,12 +8,13 @@ import { deny } from "../../lib/security.js";
 import { createBookingRepository } from "./booking.repository.js";
 import { createBookingService } from "./booking.service.js";
 import { createVisitService } from "./visit.service.js";
+import type { VisitCompletedNotifier } from "./visit.service.js";
 import { createBookingEditService } from "./booking-edit.service.js";
 import { createMessageService } from "./message.service.js";
 
-export function createBookings(connection: ReturnType<typeof createDatabase>, auth: AuthModule) {
+export function createBookings(connection: ReturnType<typeof createDatabase>, auth: AuthModule, visitCompleted?: VisitCompletedNotifier) {
   const service = createBookingService(createBookingRepository(connection));
-  const visits = createVisitService(connection);
+  const visits = createVisitService(connection, visitCompleted);
   const edits = createBookingEditService(connection);
   const messages = createMessageService(connection);
   const router = Router();

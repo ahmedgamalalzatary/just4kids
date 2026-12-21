@@ -97,9 +97,9 @@ describe("WhatsApp flow", () => {
     }
   });
 
-  it("ends every other list with a way back, in the client's language", () => {
+  it("ends every other list (the extra service has its own words) with a way back, in the client's language", () => {
     const booking = { ...atConfirm, language: "ar" as const };
-    for (const step of ["language", "who", "barber", "date", "time", "extra", "confirm"] as const) {
+    for (const step of ["language", "who", "barber", "date", "time", "confirm"] as const) {
       expect(render({ ...booking, step }, context)).toMatch(/\d+\. الرجوع للخطوة السابقة(\n\n.*)?$/);
     }
     expect(render({ step: "who", language: "en" }, context).split("\n").at(-3)).toMatch(/^\d\. Back to the previous step$/);
@@ -177,7 +177,7 @@ describe("WhatsApp flow", () => {
   it("stays on the extra service question when no barber is free in the next 7 days", async () => {
     const turn = await advance({ step: "extra", language: "en", who: "boy", children: 1 }, "7", { ...context, free: {} }, noAi);
     expect(turn.state.step).toBe("extra");
-    expect(turn.reply).toMatch(/^⚠️ No barber has free time for this visit in the next 7 days\.\n\n💅 Any extra service\?/);
+    expect(turn.reply).toMatch(/^⚠️ No barber has free time for this visit in the next 7 days\.\n\n💈 Haircut is booked\./);
   });
 
   it("sends a client left on the old barber-first order to the day list", async () => {
@@ -233,8 +233,8 @@ describe("WhatsApp flow", () => {
   });
 
   it("offers exactly the extra services", () => {
-    expect(render({ step: "extra", language: "en" }, context)).toBe("💅 Any extra service? It adds one hour to the visit.\n\n1. Manicure + Pedicure\n2. Manicure only\n3. Pedicure only\n4. Hair wash with treatment\n5. Blow-dry with styling\n6. Wavy hair\n7. No service\n8. Back to the previous step\n\nPlease choose the right number.");
-    expect(render({ step: "extra", language: "ar" }, context)).toContain("1. مانيكير + باديكير\n2. مانيكير فقط\n3. باديكير فقط\n4. غسيل شعر مع علاج\n5. استشوار مع تسريحة\n6. شعر ويفي\n7. بدون خدمة");
+    expect(render({ step: "extra", language: "en" }, context)).toBe("💈 Haircut is booked.\n\nWould you like to add an extra service to it? (+ 1 hour)\n\n1. Manicure + Pedicure\n2. Manicure only\n3. Pedicure only\n4. Hair wash with treatment\n5. Blow-dry with styling\n6. Wavy hair\n7. Haircut only\n8. Back\n\nChoose the number");
+    expect(render({ step: "extra", language: "ar" }, context)).toBe("💈 قص الشعر محجوز.\n\nتبي تضيف خدمة إضافية عليه؟ (+ ساعة)\n\n1. مانيكير + باديكير\n2. مانيكير فقط\n3. باديكير فقط\n4. غسيل شعر مع علاج\n5. استشوار مع تسريحة\n6. شعر ويفي\n7. قص شعر فقط\n8. رجوع\n\nاختر الرقم");
   });
 
   it("asks whether the visit is at home or in a hospital before the area", async () => {
@@ -325,8 +325,8 @@ describe("WhatsApp flow", () => {
     });
 
     it("says how many hours an extra service adds", () => {
-      expect(render({ step: "extra", language: "en" }, table)).toContain("💅 Any extra service? It adds 2 hours to the visit.");
-      expect(render({ step: "extra", language: "ar" }, table)).toContain("💅 هل تريد خدمة إضافية؟ تضيف ساعتين إلى مدة الزيارة.");
+      expect(render({ step: "extra", language: "en" }, table)).toContain("Would you like to add an extra service to it? (+ 2 hours)");
+      expect(render({ step: "extra", language: "ar" }, table)).toContain("تبي تضيف خدمة إضافية عليه؟ (+ ساعتين)");
     });
   });
 
@@ -1045,7 +1045,7 @@ describe("WhatsApp flow", () => {
     it("asks for the extra service right after the number of kids, before the day", async () => {
       const asked = await go(kid, ["1"]);
       expect(asked.state).toMatchObject({ step: "extra", children: 1 });
-      expect(asked.reply).toContain("Any extra service?");
+      expect(asked.reply).toContain("Would you like to add an extra service to it?");
       const adults = await go({ step: "adults", language: "en", who: "adults" }, ["2"]);
       expect(adults.state).toMatchObject({ step: "extra", adults: 2 });
     });
@@ -1133,7 +1133,7 @@ describe("numbered messages", () => {
   it("end every numbered list with the line asking the client to choose a number", () => {
     const steps: WhatsAppFlow[] = [
       { step: "menu", language: "en" }, { step: "who", language: "en" }, { step: "branch", language: "en" }, { step: "visitType", language: "en" },
-      { step: "extra", language: "en", ...chosen }, atConfirm,
+      atConfirm,
     ];
     for (const state of steps) expect(render(state, context).endsWith("\n\nPlease choose the right number.")).toBe(true);
     for (const state of steps) expect(render({ ...state, language: "ar" }, context).endsWith("\n\nبرجاء اختيار الرقم المناسب")).toBe(true);

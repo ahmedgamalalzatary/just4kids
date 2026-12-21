@@ -36,7 +36,7 @@ export function createApp(options?: { auth: AuthModule; connection?: ReturnType<
     if (options.connection && options.env) app.use("/employees", createEmployees(options.connection, options.auth, options.env));
     if (options.connection) app.use("/clients", createClients(options.connection, options.auth));
     if (options.connection) app.use("/areas", createAreas(options.connection, options.auth));
-    if (options.connection) app.use("/bookings", createBookings(options.connection, options.auth));
+    if (options.connection) app.use("/bookings", createBookings(options.connection, options.auth, options.whatsapp?.visitCompleted));
     if (options.connection) app.use("/salon", createSalon(options.connection, options.auth));
     if (options.connection) app.use("/collections", createCollections(options.connection, options.auth));
     if (options.connection) app.use("/reports", createReports(options.connection, options.auth));

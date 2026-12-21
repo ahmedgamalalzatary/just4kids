@@ -1,13 +1,14 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "@just4kids/db";
-import { accounts, employees, clients, clientAddresses, employeeWorkIntervals, employeeScheduleExceptions, bookingVisitEvents, loginAttempts } from "@just4kids/db/schema";
+import { accounts, employees, clients, clientAddresses, employeeWorkIntervals, employeeScheduleExceptions, bookingVisitEvents, loginAttempts, whatsappConversations, whatsappMessages } from "@just4kids/db/schema";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/modules/auth/index.js";
 import { apiEnvSchema } from "../src/configs/env.js";
 import { hashPassword } from "../src/lib/password.js";
+import { createWhatsApp } from "../src/modules/whatsapp/index.js";
 
 const origin = "http://localhost:3000";
 const env = apiEnvSchema.parse({ NODE_ENV: "test", DATABASE_URL: process.env.DATABASE_URL, ADMIN_PHONE: "+96555551234", ADMIN_PASSWORD: "admin1234", AUTH_SECRET: "a".repeat(64), APP_ORIGIN: origin });
@@ -110,9 +111,9 @@ describe("employee visit actions and history", () => {
     expect((await request(app).get(`/bookings/${booking.id}/history`).set("Cookie", other.cookie)).status).toBe(403);
     expect((await request(app).patch(`/bookings/${booking.id}`).set("Origin", origin).set("Cookie", employee.cookie).set("X-CSRF-Token", employee.csrf).send({ employeeId: otherId })).status).toBe(403);
   });
-  it("rejects early arrival/completion/no-show and completion without arrival", async () => {
+  it("rejects early arrival, completion and no-show", async () => {
     at("08:59"); expect((await transition("arrived")).status).toBe(409); expect((await transition("no_show")).status).toBe(409);
-    at("09:00"); expect((await transition("completed")).status).toBe(409); expect((await transition("no_show")).status).toBe(409);
+    expect((await transition("completed")).status).toBe(409); at("09:00"); expect((await transition("no_show")).status).toBe(409);
     at("10:00"); expect((await transition("no_show")).status).toBe(200);
     expect((await transition("arrived", 1)).status).toBe(409);
   });
@@ -201,5 +202,59 @@ describe("recording a booking message sent to the barber", () => {
     expect((await write(`/bookings/${booking.id}/sent-to-barber`, {}, other)).status).toBe(403);
     expect((await request(app).post(`/bookings/${booking.id}/sent-to-barber`).set("Origin", origin).set("Cookie", admin.cookie).send({})).status).toBe(403);
     expect((await write(`/bookings/${randomUUID()}/sent-to-barber`, {}, admin)).status).toBe(404);
+  });
+});
+
+describe("telling staff that the barber completed a visit", () => {
+  const staff = [`+965${randomInt(60000000, 64999999)}`, `+965${randomInt(65000000, 69999999)}`];
+  const sent: { chatId: string; text: string }[] = [];
+  let openwaStatus = 201;
+  const whatsapp = createWhatsApp(connection, apiEnvSchema.parse({
+    NODE_ENV: "test", DATABASE_URL: process.env.DATABASE_URL, ADMIN_PHONE: "+96555551234", ADMIN_PASSWORD: "admin1234", AUTH_SECRET: "a".repeat(64),
+    OPENWA_BASE_URL: "http://openwa.test", OPENWA_API_KEY: "key", OPENWA_SESSION_ID: "8f3c2b1a-9d4e-4c7a-8b2f-1e6d5a4c3b2a", OPENWA_WEBHOOK_SECRET: "w".repeat(32),
+    STAFF_WHATSAPP_NUMBER: staff.join(","), AI_BASE_URL: "http://ai.test/v1", AI_API_KEY: "key", AI_MODEL: "model",
+  }).whatsapp!, { prompt: "RULES", fetch: async (_url, init) => {
+    const { chatId, text } = JSON.parse(String(init?.body));
+    if (openwaStatus === 201) sent.push({ chatId, text });
+    return Response.json({ messageId: "m" }, { status: openwaStatus });
+  } });
+  const withWhatsApp = createApp({ auth, connection, env, whatsapp });
+  const change = (status: string, version: number, session: Session) => request(withWhatsApp).post(`/bookings/${booking.id}/visit`).set("Origin", origin).set("Cookie", session.cookie).set("X-CSRF-Token", session.csrf).send({ status, expectedVersion: version });
+  const chats = () => connection.db.select({ id: whatsappConversations.id }).from(whatsappConversations).where(inArray(whatsappConversations.phone, staff));
+  beforeEach(() => { sent.length = 0; openwaStatus = 201; });
+  afterAll(async () => {
+    const ids = (await chats()).map(row => row.id);
+    if (ids.length) { await connection.db.delete(whatsappMessages).where(inArray(whatsappMessages.conversationId, ids)); await connection.db.delete(whatsappConversations).where(inArray(whatsappConversations.id, ids)); }
+  });
+
+  it("sends every staff number the reservation when the barber completes it without marking arrival", async () => {
+    at("09:00");
+    const done = await change("completed", 0, employee);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ visitStatus: "completed", visitVersion: 1 });
+    await whatsapp.idle();
+    expect(sent.map(message => message.chatId).sort()).toEqual(staff.map(phone => `${phone.slice(1)}@c.us`).sort());
+    const [customer] = await connection.db.select({ phone: clients.phone }).from(clients).where(eq(clients.id, clientId));
+    expect(sent[0]!.text).toBe(`✅ تم إنجاز الحجز\nالعميل: ${customer!.phone}\nالحجز: ${done.body.reference}\nالحلاق: barber\nالتاريخ: ${date}\nالوقت: 09:00 - 10:00\n\nلا يلزم أي إجراء.`);
+  });
+  it("sends it once after an arrival, and not again for a repeated click", async () => {
+    at("09:00");
+    expect((await change("arrived", 0, employee)).status).toBe(200);
+    await whatsapp.idle(); expect(sent).toHaveLength(0);
+    expect((await change("completed", 1, employee)).status).toBe(200);
+    expect((await change("completed", 1, employee)).status).toBe(409);
+    await whatsapp.idle(); expect(sent).toHaveLength(2);
+  });
+  it("sends nothing when the administrator completes it", async () => {
+    at("09:00");
+    expect((await change("completed", 0, admin)).status).toBe(200);
+    await whatsapp.idle(); expect(sent).toHaveLength(0);
+  });
+  it("completes the visit when WhatsApp is down, and keeps the message for a retry", async () => {
+    at("09:00"); openwaStatus = 503;
+    expect((await change("completed", 0, employee)).status).toBe(200);
+    await whatsapp.idle(); expect(sent).toHaveLength(0);
+    const waiting = await connection.db.select({ status: whatsappMessages.status }).from(whatsappMessages).where(inArray(whatsappMessages.conversationId, (await chats()).map(row => row.id)));
+    expect(waiting.filter(row => row.status === "pending")).toHaveLength(2);
   });
 });

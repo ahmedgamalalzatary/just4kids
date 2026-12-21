@@ -75,7 +75,7 @@ const copy = {
     time: (date: string) => `⏰ Available start times on ${date}:`,
     am: "am", pm: "pm", noon: "pm",
     noDates: "⚠️ No barber has free time for this visit in the next 7 days.", taken: "⚠️ That time is no longer free. Please choose again.",
-    extra: (hours: number) => `💅 Any extra service? It adds ${hours === 1 ? "one hour" : `${hours} hours`} to the visit.`, noExtra: "No service", extraLine: "💅 Extra service:",
+    extra: (hours: number) => `💈 Haircut is booked.\n\nWould you like to add an extra service to it? (+ ${hours === 1 ? "1 hour" : `${hours} hours`})`, noExtra: "Haircut only", extraBack: "Back", extraPick: "Choose the number", extraLine: "💅 Extra service:",
     extraFull: (service: string) => `💅 Sorry, ${service} is fully booked for the next 7 days.`, withoutExtra: "Continue without the extra service", teamContact: "Ask our team to contact me",
     extraBarberOnly: (barber: string) => `💅 ${barber} does the extra services, so this visit is with ${barber}.`,
     suggest: (barber: string) => `💈 We suggest *${barber}* for your visit.`, suggestOk: (barber: string) => `OK, book with ${barber}`, otherBarber: "Choose another barber", changeTime: "Change the day or time",
@@ -125,9 +125,9 @@ const copy = {
     time: (date: string) => `⏰ أوقات البدء المتاحة يوم ${date}:`,
     am: "صباحاً", pm: "مساءً", noon: "ظهراً",
     noDates: "⚠️ لا يوجد حلاق متاح لهذه الزيارة خلال الأيام السبعة القادمة.", taken: "⚠️ هذا الوقت لم يعد متاحاً. اختر مرة أخرى.",
-    extra: (hours: number) => `💅 هل تريد خدمة إضافية؟ تضيف ${hours === 1 ? "ساعة" : hours === 2 ? "ساعتين" : `${hours} ساعات`} إلى مدة الزيارة.`,
+    extra: (hours: number) => `💈 قص الشعر محجوز.\n\nتبي تضيف خدمة إضافية عليه؟ (+ ${hours === 1 ? "ساعة" : hours === 2 ? "ساعتين" : `${hours} ساعات`})`, extraBack: "رجوع", extraPick: "اختر الرقم",
     extraFull: (service: string) => `💅 عذراً، ${service} محجوزة بالكامل خلال الأيام السبعة القادمة.`, withoutExtra: "المتابعة بدون الخدمة الإضافية", teamContact: "أريد أن يتواصل معي فريقكم",
-    extraBarberOnly: (barber: string) => `💅 ${barber} يقوم بالخدمات الإضافية، لذلك هذه الزيارة مع ${barber}.`, noExtra: "بدون خدمة", extraLine: "💅 خدمة إضافية:",
+    extraBarberOnly: (barber: string) => `💅 ${barber} يقوم بالخدمات الإضافية، لذلك هذه الزيارة مع ${barber}.`, noExtra: "قص شعر فقط", extraLine: "💅 خدمة إضافية:",
     suggest: (barber: string) => `💈 نقترح الحلاق *${barber}* لزيارتك.`, suggestOk: (barber: string) => `موافق، الحجز مع ${barber}`, otherBarber: "اختيار حلاق آخر", changeTime: "تغيير اليوم أو الوقت",
     barberNotAt: (barber: string, time: string) => `⚠️ ${barber} غير متاح الساعة ${time}.`, barberTimesOn: (barber: string, date: string) => `💈 الأوقات المتاحة مع ${barber} يوم ${date}:`,
     barberNotOn: (barber: string, date: string) => `⚠️ ${barber} غير متاح يوم ${date}، لكنه متاح في هذه الأيام:`, barberNotFree: (barber: string) => `⚠️ ${barber} غير متاح خلال الأيام السبعة القادمة.`,
@@ -344,7 +344,7 @@ function options(state: WhatsAppFlow, context: FlowContext, language: Language):
   const choices = state.offered ?? freshChoices(state, context) ?? [];
   if (state.step === "date") return [...choices.map(date => dateLabel(date, language)), text.back];
   if (state.step === "time") return [...choices.map(time => hourLabel(time, language)), text.back];
-  if (state.step === "extra") return [...extraValues.map(extra => extraLabel(extra, language)), text.noExtra, text.back];
+  if (state.step === "extra") return [...extraValues.map(extra => extraLabel(extra, language)), text.noExtra, text.extraBack];
   if (state.step === "extraFull") return [text.withoutExtra, text.teamContact, text.back];
   if (state.step === "visitType") return [text.home, text.hospital, text.back];
   if (state.step === "savedAddress") return [text.savedYes, text.savedNo, text.back];
@@ -376,7 +376,7 @@ export function render(state: WhatsAppFlow, context: FlowContext) {
   const language = state.language ?? "ar", body = stepText(state, context, language);
   if (!options(state, context, language).length) return body;
   // The language list is shown before a language is chosen, so it asks in both.
-  return `${body}\n\n${state.step === "language" && !state.language ? `${copy.ar.pick}\n${copy.en.pick}` : copy[language].pick}`;
+  return `${body}\n\n${state.step === "language" && !state.language ? `${copy.ar.pick}\n${copy.en.pick}` : state.step === "extra" ? copy[language].extraPick : copy[language].pick}`;
 }
 function stepText(state: WhatsAppFlow, context: FlowContext, language: Language) {
   const text = copy[language];
@@ -560,7 +560,7 @@ function toDates(state: WhatsAppFlow, context: FlowContext): Turn {
 function applyChoice(state: WhatsAppFlow, choice: number, context: FlowContext): Turn | null {
   const language = state.language ?? "ar", list = options(state, context, language);
   if (!Number.isInteger(choice) || choice < 1 || choice > list.length) return null;
-  if (list[choice - 1] === copy[language].back) {
+  if (list[choice - 1] === copy[language].back || (state.step === "extra" && list[choice - 1] === copy[language].extraBack)) {
     const { resume, ...rest } = state;
     if (state.step === "reservations" || state.step === "verify") return move(freshBooking(rest), "menu", context);
     return move(rest, resume ?? previousStep(state, Boolean(context.savedAddress)), context);

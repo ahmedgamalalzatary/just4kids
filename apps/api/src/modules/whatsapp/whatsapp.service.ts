@@ -365,6 +365,8 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
   return {
     process,
     async due() { return repository.due(now()); },
+    /** Inside the visit's transaction: queues the completed message to every staff number and returns the chats to send. */
+    queueVisitCompleted: (transaction: Transaction, bookingId: string) => repository.queueVisitCompleted(transaction, bookingId, settings.staffPhones.map(phone => ({ phone, chatId: staffChatId(phone) })), now()),
     /**
      * Resends each request staff have not decided to the staff numbers, every STAFF_REMINDER_MS, STAFF_REMINDERS times at most.
      * A request whose reservation time has come (Kuwait time) is no longer reminded. The sweep sends what was queued.
