@@ -337,6 +337,13 @@
       "when": 1797705339915,
       "tag": "0047_extra_service_barber",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "5",
+      "when": 1798061695654,
+      "tag": "0048_visit_length_extra_minutes",
+      "breakpoints": true
     }
   ]
 }

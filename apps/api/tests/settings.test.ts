@@ -16,7 +16,8 @@ const auth = createAuth(connection, env);
 const app = createApp({ auth, connection, env });
 // The rows the migration starts with; other test files book with them, so they are put back afterwards.
 const startRows = [{ children: 1, minutes: 60, autoApprove: false }, { children: 2, minutes: 120, autoApprove: false }, { children: 3, minutes: 120, autoApprove: false }];
-const defaults = { lateCancellationHours: null, defaultVisitMinutes: 60, extraServiceMinutes: 60, extraServiceBarberId: null, visitLengths: startRows };
+// A row saved without extra service minutes has none (the single value is used).
+const defaults = { lateCancellationHours: null, defaultVisitMinutes: 60, extraServiceMinutes: 60, extraServiceBarberId: null, visitLengths: startRows.map(row => ({ ...row, extraMinutes: null })) };
 // A barber to choose for the extra services.
 const barberId = randomUUID();
 
@@ -81,9 +82,18 @@ describe("system settings", () => {
     const saved = await put({ visitLengths: rows, defaultVisitMinutes: 20, extraServiceMinutes: 15 });
     expect(saved.status).toBe(200);
     // Rows come back sorted by the number of children.
-    expect(saved.body).toEqual({ ...defaults, defaultVisitMinutes: 20, extraServiceMinutes: 15, visitLengths: [rows[1], rows[0]] });
+    expect(saved.body).toEqual({ ...defaults, defaultVisitMinutes: 20, extraServiceMinutes: 15, visitLengths: [rows[1], rows[0]].map(row => ({ ...row, extraMinutes: null })) });
     expect((await put({ extraServiceMinutes: 0 })).body.extraServiceMinutes).toBe(0);
     expect((await put({ visitLengths: [] })).body.visitLengths).toEqual([]);
+    await restore();
+  });
+
+  it("saves the extra service minutes of each number of children, empty meaning the single value", async () => {
+    const put = await writer();
+    const rows = [{ children: 2, minutes: 60, autoApprove: false, extraMinutes: 72 }, { children: 3, minutes: 90, autoApprove: false, extraMinutes: 0 }, { children: 4, minutes: 120, autoApprove: false, extraMinutes: null }];
+    const saved = await put({ visitLengths: rows });
+    expect(saved.status).toBe(200);
+    expect(saved.body.visitLengths).toEqual(rows);
     await restore();
   });
 
@@ -109,7 +119,7 @@ describe("system settings", () => {
     for (const body of [
       ...[0, -1, 1.5, 169, "3"].map(lateCancellationHours => ({ lateCancellationHours })),
       { defaultVisitMinutes: 45.5 }, { defaultVisitMinutes: 0 }, { defaultVisitMinutes: 481 }, { extraServiceMinutes: 20.5 }, { extraServiceMinutes: -1 }, { extraServiceMinutes: 241 }, { extraServiceBarberId: "Heneer" },
-      { visitLengths: [row, row] }, { visitLengths: [{ ...row, minutes: 75.5 }] }, { visitLengths: [{ ...row, minutes: 0 }] }, { visitLengths: [{ ...row, children: 21 }] }, { visitLengths: [{ children: 1, minutes: 60 }] },
+      { visitLengths: [row, row] }, { visitLengths: [{ ...row, minutes: 75.5 }] }, { visitLengths: [{ ...row, minutes: 0 }] }, { visitLengths: [{ ...row, extraMinutes: 241 }] }, { visitLengths: [{ ...row, extraMinutes: -1 }] }, { visitLengths: [{ ...row, extraMinutes: 7.5 }] }, { visitLengths: [{ ...row, children: 21 }] }, { visitLengths: [{ children: 1, minutes: 60 }] },
       { other: 1 }, {},
     ]) expect((await put(body)).status, JSON.stringify(body)).toBe(400);
     const session = await adminSession();

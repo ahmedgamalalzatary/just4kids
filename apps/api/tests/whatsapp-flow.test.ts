@@ -328,6 +328,18 @@ describe("WhatsApp flow", () => {
       expect(render({ step: "extra", language: "en" }, table)).toContain("Would you like to add an extra service to it? (+ 2 hours)");
       expect(render({ step: "extra", language: "ar" }, table)).toContain("تبي تضيف خدمة إضافية عليه؟ (+ ساعتين)");
     });
+
+    it("uses the extra service minutes of the row of the number of children, rounded up, and the single value for a row without them", async () => {
+      // 2 children: 60 minutes and an extra service of 30 (1 whole hour); 1 child: no extra minutes in its row, so 120.
+      const byChildren: FlowContext = { ...table, visit: { lengths: [{ children: 1, minutes: 90, extraMinutes: null }, { children: 2, minutes: 60, extraMinutes: 30 }], defaultMinutes: 60, extraMinutes: 120 } };
+      const two = await advance({ step: "time", ...kids, children: 2, date: "2026-10-30", extra: "manicure" }, "1", byChildren, noAi);
+      expect(two.state).toMatchObject({ step: "visitType", startTime: "16:00", endTime: "18:00" });
+      const one = await advance({ step: "date", ...kids, children: 1, extra: "manicure" }, "1", byChildren, noAi);
+      expect(one.state).toMatchObject({ step: "time", offered: ["19:00"] });
+      expect((await advance(one.state, "1", byChildren, noAi)).state).toMatchObject({ startTime: "19:00", endTime: "23:00" });
+      expect(render({ step: "extra", language: "en", children: 2 }, byChildren)).toContain("(+ 1 hour)");
+      expect(render({ step: "extra", language: "en", children: 1 }, byChildren)).toContain("(+ 2 hours)");
+    });
   });
 
   it("shows each barber's Arabic name to Arabic chats, and the English name otherwise", () => {

@@ -1,0 +1,1 @@
+ALTER TABLE `visit_lengths` ADD `extra_minutes` int;

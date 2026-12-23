@@ -52,12 +52,13 @@ function CancellationForm({ saved }: { saved: number | null }) {
 }
 
 // Minutes are kept as typed until saving.
-type Row = { key: number; children: string; minutes: string; autoApprove: boolean };
+// extra: the extra service minutes for that many children; empty uses the single value.
+type Row = { key: number; children: string; minutes: string; autoApprove: boolean; extra: string };
 
 /** The visit length table (one row per number of children), the length for other counts, and what an extra service adds. */
 function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
   const update = useUpdateSettings();
-  const [rows, setRows] = useState<Row[]>(() => saved.visitLengths.map((row, key) => ({ key, ...row, children: String(row.children), minutes: String(row.minutes) })));
+  const [rows, setRows] = useState<Row[]>(() => saved.visitLengths.map((row, key) => ({ key, children: String(row.children), minutes: String(row.minutes), autoApprove: row.autoApprove, extra: row.extraMinutes === null ? "" : String(row.extraMinutes) })));
   const [nextKey, setNextKey] = useState(saved.visitLengths.length);
   const [defaultMinutes, setDefaultMinutes] = useState(String(saved.defaultVisitMinutes));
   const [extraMinutes, setExtraMinutes] = useState(String(saved.extraServiceMinutes));
@@ -65,7 +66,7 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
   const change = (key: number, patch: Partial<Row>) => setRows(current => current.map(row => row.key === key ? { ...row, ...patch } : row));
   const add = () => {
     const children = Math.min(20, Math.max(0, ...rows.map(row => Number(row.children) || 0)) + 1);
-    setRows(current => [...current, { key: nextKey, children: String(children), minutes: "60", autoApprove: false }]);
+    setRows(current => [...current, { key: nextKey, children: String(children), minutes: "60", autoApprove: false, extra: "" }]);
     setNextKey(nextKey + 1);
   };
 
@@ -73,10 +74,10 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
     event.preventDefault();
     const counts = rows.map(row => Number(row.children));
     if (rows.some(row => !row.children.trim()) || counts.some(count => !Number.isInteger(count) || count < 0 || count > 20) || new Set(counts).size !== counts.length) { setError(ROWS_ERROR); return; }
-    const lengths = rows.map(row => parseMinutes(row.minutes, 1, 480)), defaultVisitMinutes = parseMinutes(defaultMinutes, 1, 480), extraServiceMinutes = parseMinutes(extraMinutes, 0, 240);
-    if (lengths.some(minutes => minutes === null) || defaultVisitMinutes === null || extraServiceMinutes === null) { setError(MINUTES_ERROR); return; }
+    const lengths = rows.map(row => parseMinutes(row.minutes, 1, 480)), extras = rows.map(row => row.extra.trim() ? parseMinutes(row.extra, 0, 240) : undefined), defaultVisitMinutes = parseMinutes(defaultMinutes, 1, 480), extraServiceMinutes = parseMinutes(extraMinutes, 0, 240);
+    if (lengths.some(minutes => minutes === null) || extras.some(minutes => minutes === null) || defaultVisitMinutes === null || extraServiceMinutes === null) { setError(MINUTES_ERROR); return; }
     setError(undefined);
-    const visitLengths = rows.map((row, index) => ({ children: Number(row.children), minutes: lengths[index]!, autoApprove: row.autoApprove })).sort((a, b) => a.children - b.children);
+    const visitLengths = rows.map((row, index) => ({ children: Number(row.children), minutes: lengths[index]!, autoApprove: row.autoApprove, extraMinutes: extras[index] ?? null })).sort((a, b) => a.children - b.children);
     update.mutate({ defaultVisitMinutes, extraServiceMinutes, visitLengths }, { onSuccess: () => toast.success("Visit lengths saved") });
   };
 
@@ -87,6 +88,7 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
           <TableRow>
             <TableHead>Children</TableHead>
             <TableHead>Visit length (minutes)</TableHead>
+            <TableHead>Extra service (minutes)</TableHead>
             <TableHead>Auto-approve</TableHead>
             <TableHead><span className="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -97,6 +99,9 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
               <TableCell><Input className="w-24" type="number" inputMode="numeric" min={0} max={20} step={1} aria-label={`Number of children, row ${rows.indexOf(row) + 1}`} value={row.children} onChange={event => change(row.key, { children: event.target.value })} /></TableCell>
               <TableCell>
                 <Input className="w-24" type="number" inputMode="numeric" min={1} max={480} step={1} aria-label={`Minutes for ${row.children} children`} value={row.minutes} onChange={event => change(row.key, { minutes: event.target.value })} />
+              </TableCell>
+              <TableCell>
+                <Input className="w-24" type="number" inputMode="numeric" min={0} max={240} step={1} placeholder={extraMinutes} aria-label={`Extra service minutes for ${row.children} children`} value={row.extra} onChange={event => change(row.key, { extra: event.target.value })} />
               </TableCell>
               <TableCell><input type="checkbox" className="size-4 accent-primary" aria-label={`Auto-approve ${row.children} children`} checked={row.autoApprove} onChange={event => change(row.key, { autoApprove: event.target.checked })} /></TableCell>
               <TableCell className="text-end">
@@ -111,7 +116,7 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
         <Field label="Other numbers of children (minutes)" hint="Used when the number of children has no row.">
           <Input type="number" inputMode="numeric" min={1} max={480} step={1} value={defaultMinutes} onChange={event => setDefaultMinutes(event.target.value)} />
         </Field>
-        <Field label="Extra service adds (minutes)" hint="0: nothing.">
+        <Field label="Extra service adds (minutes)" hint="Used when a row has no extra service minutes. 0: nothing.">
           <Input type="number" inputMode="numeric" min={0} max={240} step={1} value={extraMinutes} onChange={event => setExtraMinutes(event.target.value)} />
         </Field>
       </div>
@@ -167,7 +172,7 @@ function SettingsScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Visit length</CardTitle>
-              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). Lengths are in minutes. WhatsApp offers whole hours, so it rounds minutes up to the next hour (45 minutes is booked as 1 hour there). Auto-approve books a confirmed WhatsApp request at once with the suggested barber, unless its area needs staff (Areas page).</CardDescription>
+              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). Lengths are in minutes; an empty extra service uses the value below. WhatsApp offers whole hours, so it rounds minutes up to the next hour (45 minutes is booked as 1 hour there). Auto-approve books a confirmed WhatsApp request at once with the suggested barber, unless its area needs staff (Areas page).</CardDescription>
             </CardHeader>
             <CardContent><VisitLengthsForm saved={settings.data} /></CardContent>
           </Card>

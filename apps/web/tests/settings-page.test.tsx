@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SettingsPage from "@/app/(app)/settings/page";
 import { sessionKey } from "@/lib/api/session";
 
-const startRows = [{ children: 1, minutes: 60, autoApprove: false }, { children: 2, minutes: 120, autoApprove: false }];
+const startRows = [{ children: 1, minutes: 60, autoApprove: false, extraMinutes: null }, { children: 2, minutes: 120, autoApprove: false, extraMinutes: 30 }];
 function mount(initial: number | null) {
   let settings: Record<string, unknown> = { lateCancellationHours: initial, defaultVisitMinutes: 60, extraServiceMinutes: 60, extraServiceBarberId: null, visitLengths: startRows };
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -64,6 +64,10 @@ it("edits the visit length table, the other-counts length and the extra service,
   await userEvent.clear(table.getByLabelText("Minutes for 1 children"));
   await userEvent.type(table.getByLabelText("Minutes for 1 children"), "45");
   await userEvent.click(table.getByRole("checkbox", { name: "Auto-approve 1 children" }));
+  // The extra service for 1 child is typed in minutes; an empty one uses the single value below.
+  expect(table.getByLabelText("Extra service minutes for 1 children")).toHaveValue(null);
+  expect(table.getByLabelText("Extra service minutes for 2 children")).toHaveValue(30);
+  await userEvent.type(table.getByLabelText("Extra service minutes for 1 children"), "72");
   // Add a row for 4 children with 185 minutes, then remove the 2 children row.
   await userEvent.click(screen.getByRole("button", { name: "Add row" }));
   const added = table.getAllByLabelText(/^Number of children/).at(-1)!;
@@ -80,14 +84,14 @@ it("edits the visit length table, the other-counts length and the extra service,
   await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
   await waitFor(() => expect(saved(fetch)).toEqual([{
     defaultVisitMinutes: 20, extraServiceMinutes: 0,
-    visitLengths: [{ children: 1, minutes: 45, autoApprove: true }, { children: 4, minutes: 185, autoApprove: false }],
+    visitLengths: [{ children: 1, minutes: 45, autoApprove: true, extraMinutes: 72 }, { children: 4, minutes: 185, autoApprove: false, extraMinutes: null }],
   }]));
 });
 
 it("refuses minutes that are not whole or out of range", async () => {
   const fetch = mount(null);
   const table = within(await screen.findByRole("table", { name: "Visit length by number of children" }));
-  for (const [label, value] of [["Minutes for 1 children", "0"], ["Minutes for 1 children", "481"], ["Minutes for 1 children", "45.5"]] as const) {
+  for (const [label, value] of [["Minutes for 1 children", "0"], ["Minutes for 1 children", "481"], ["Minutes for 1 children", "45.5"], ["Extra service minutes for 2 children", "241"]] as const) {
     await userEvent.clear(table.getByLabelText(label));
     if (value) await userEvent.type(table.getByLabelText(label), value);
     await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
