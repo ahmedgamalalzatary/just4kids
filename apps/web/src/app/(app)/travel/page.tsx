@@ -12,15 +12,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCreateGovernorate, useDeleteGovernorate, useRenameGovernorate, useTravel, useUpdateTravel } from "@/lib/api/hooks";
+import { parseMinutes } from "@/lib/duration";
 import { matchesSearch } from "@/lib/search";
 
 const selectClass = "h-9 rounded-md border border-input bg-card px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/25";
 const OVERRIDE_ERROR = "Each override needs two different areas, once per pair.";
-/** Half-hour travel choices; "—" (empty) counts as 0. */
-const lengthOptions = (empty: boolean) => [
-  ...(empty ? [<option key="" value="">—</option>] : []),
-  ...Array.from({ length: 17 }, (_, index) => index * 30).map(minutes => <option key={minutes} value={minutes}>{minutes === 0 ? "0" : `${minutes / 60} h`}</option>),
-];
+const MINUTES_ERROR = "Travel must be a whole number of minutes from 0 to 480.";
+/** A travel time typed in minutes. */
+const MinutesInput = ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) => (
+  <Input className="h-9 w-20" type="number" inputMode="numeric" min={0} max={480} step={1} aria-label={label} value={value} onChange={event => onChange(event.target.value)} />
+);
 const pairKey = (a: string, b: string) => (a <= b ? `${a}|${b}` : `${b}|${a}`);
 
 function Governorates({ travel }: { travel: TravelResponse }) {
@@ -55,9 +56,13 @@ function Governorates({ travel }: { travel: TravelResponse }) {
 function GovernorateTable({ travel }: { travel: TravelResponse }) {
   const update = useUpdateTravel();
   const [times, setTimes] = useState<Record<string, string>>(() => Object.fromEntries(travel.governorateTimes.map(row => [pairKey(row.a, row.b), String(row.minutes)])));
+  const [error, setError] = useState<string | undefined>();
   const save = () => {
     const ids = new Set(travel.governorates.map(item => item.id));
-    const governorateTimes = Object.entries(times).filter(([key, value]) => value !== "" && key.split("|").every(id => ids.has(id)))
+    const filled = Object.entries(times).filter(([key, value]) => value.trim() !== "" && key.split("|").every(id => ids.has(id)));
+    if (filled.some(([, value]) => parseMinutes(value, 0, 480) === null)) { setError(MINUTES_ERROR); return; }
+    setError(undefined);
+    const governorateTimes = filled
       .map(([key, value]) => { const [a, b] = key.split("|") as [string, string]; return { a, b, minutes: Number(value) }; })
       .sort((x, y) => x.a.localeCompare(y.a) || x.b.localeCompare(y.b));
     update.mutate({ governorateTimes }, { onSuccess: () => toast.success("Travel table saved") });
@@ -77,13 +82,14 @@ function GovernorateTable({ travel }: { travel: TravelResponse }) {
               <TableHead scope="row">{row.name}</TableHead>
               {travel.governorates.map(column => (
                 <TableCell key={column.id}>
-                  <select className={selectClass} aria-label={`${row.name} to ${column.name}`} value={times[pairKey(row.id, column.id)] ?? ""} onChange={event => setTimes({ ...times, [pairKey(row.id, column.id)]: event.target.value })}>{lengthOptions(true)}</select>
+                  <MinutesInput label={`${row.name} to ${column.name}`} value={times[pairKey(row.id, column.id)] ?? ""} onChange={value => setTimes({ ...times, [pairKey(row.id, column.id)]: value })} />
                 </TableCell>
               ))}
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <FormAlert error={update.error} />
       <div><Button type="button" disabled={update.isPending} onClick={save}>Save travel table</Button></div>
     </div>
@@ -156,20 +162,22 @@ function BarberBases({ travel }: { travel: TravelResponse }) {
   );
 }
 
-type Override = { key: number; a: string; b: string; minutes: number };
+// minutes is kept as typed until saving.
+type Override = { key: number; a: string; b: string; minutes: string };
 
 /** Area-to-area travel, used instead of the governorate table for that pair. */
 function AreaOverrides({ travel }: { travel: TravelResponse }) {
   const update = useUpdateTravel();
-  const [rows, setRows] = useState<Override[]>(() => travel.areaTimes.map((row, key) => ({ key, ...row })));
+  const [rows, setRows] = useState<Override[]>(() => travel.areaTimes.map((row, key) => ({ key, ...row, minutes: String(row.minutes) })));
   const [nextKey, setNextKey] = useState(travel.areaTimes.length);
   const [error, setError] = useState<string | undefined>();
   const change = (key: number, patch: Partial<Override>) => setRows(current => current.map(row => row.key === key ? { ...row, ...patch } : row));
   const save = () => {
     const keys = rows.map(row => pairKey(row.a, row.b));
     if (rows.some(row => !row.a || !row.b || row.a === row.b) || new Set(keys).size !== keys.length) { setError(OVERRIDE_ERROR); return; }
+    if (rows.some(row => parseMinutes(row.minutes, 0, 480) === null)) { setError(MINUTES_ERROR); return; }
     setError(undefined);
-    update.mutate({ areaTimes: rows.map(row => row.a <= row.b ? { a: row.a, b: row.b, minutes: row.minutes } : { a: row.b, b: row.a, minutes: row.minutes }) }, { onSuccess: () => toast.success("Area overrides saved") });
+    update.mutate({ areaTimes: rows.map(row => { const minutes = Number(row.minutes); return row.a <= row.b ? { a: row.a, b: row.b, minutes } : { a: row.b, b: row.a, minutes }; }) }, { onSuccess: () => toast.success("Area overrides saved") });
   };
   const areaSelect = (row: Override, side: "a" | "b", label: string) => (
     <select className={selectClass} aria-label={label} value={row[side]} onChange={event => change(row.key, { [side]: event.target.value })}>
@@ -186,13 +194,14 @@ function AreaOverrides({ travel }: { travel: TravelResponse }) {
               {areaSelect(row, "a", `Override ${index + 1} first area`)}
               <span aria-hidden>↔</span>
               {areaSelect(row, "b", `Override ${index + 1} second area`)}
-              <select className={selectClass} aria-label={`Override ${index + 1} length`} value={row.minutes} onChange={event => change(row.key, { minutes: Number(event.target.value) })}>{lengthOptions(false)}</select>
+              <MinutesInput label={`Override ${index + 1} minutes`} value={row.minutes} onChange={minutes => change(row.key, { minutes })} />
+              <span className="text-sm text-muted-foreground">min</span>
               <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove override ${index + 1}`} onClick={() => setRows(current => current.filter(item => item.key !== row.key))}><Trash2 /></Button>
             </li>
           ))}
         </ul>
       ) : <p className="text-sm text-muted-foreground">No overrides: the governorate table is used for every pair of areas.</p>}
-      <div><Button type="button" variant="outline" size="sm" onClick={() => { setRows([...rows, { key: nextKey, a: "", b: "", minutes: 30 }]); setNextKey(nextKey + 1); }}><Plus aria-hidden />Add override</Button></div>
+      <div><Button type="button" variant="outline" size="sm" onClick={() => { setRows([...rows, { key: nextKey, a: "", b: "", minutes: "30" }]); setNextKey(nextKey + 1); }}><Plus aria-hidden />Add override</Button></div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <FormAlert error={update.error} />
       <div><Button type="button" disabled={update.isPending} onClick={save}>Save area overrides</Button></div>
@@ -217,7 +226,7 @@ function TravelScreen() {
       {travel.isPending ? <Card><LoadingRows rows={4} /></Card> : travel.isError ? <Card><ErrorState error={travel.error} onRetry={() => travel.refetch()} /></Card> : (
         <div className="grid gap-6">
           <Section title="Governorates" description="The governorates areas and branches are grouped in."><Governorates travel={travel.data} /></Section>
-          <Section title="Travel between governorates" description="Travel from one governorate to another, the same both ways, in half hours."><GovernorateTable travel={travel.data} /></Section>
+          <Section title="Travel between governorates" description="Travel from one governorate to another, the same both ways, in minutes. Empty is no travel."><GovernorateTable travel={travel.data} /></Section>
           <Section title="Area governorates" description="Which governorate each area is in. An area with no governorate counts as no travel."><PlaceGovernorates kind="area" travel={travel.data} /></Section>
           <Section title="Branch governorates" description="Which governorate each salon branch is in, for barbers based at a branch."><PlaceGovernorates kind="branch" travel={travel.data} /></Section>
           <Section title="Barber bases" description="Where a barber's first visit of the day is counted from. No base: the first visit has no travel."><BarberBases travel={travel.data} /></Section>

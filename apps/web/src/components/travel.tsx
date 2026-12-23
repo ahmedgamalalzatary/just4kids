@@ -3,9 +3,8 @@
 import { Car, TriangleAlert } from "lucide-react";
 import type { BookingTravel } from "@/lib/api/types";
 import { useTravelCheck } from "@/lib/api/hooks";
+import { formatMinutes as hours } from "@/lib/duration";
 import { cn } from "@/lib/utils";
-
-const hours = (minutes: number) => `${minutes / 60} h`;
 
 /** The travel before a reservation on the schedule (from the barber's visit before it, or base), marked when it runs into that visit. */
 export function TravelChip({ travel, className }: { travel: BookingTravel | undefined; className?: string }) {

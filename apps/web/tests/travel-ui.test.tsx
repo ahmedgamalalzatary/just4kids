@@ -8,10 +8,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("shows a reservation's travel before it, and warns when it runs into the visit before", () => {
   const { rerender, container } = render(<TravelChip travel={{ minutes: 90, from: "10:30", clash: false }} />);
-  expect(screen.getByText("Travel 1.5 h · from 10:30")).toBeInTheDocument();
+  expect(screen.getByText("Travel 1 h 30 min · from 10:30")).toBeInTheDocument();
   expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument();
   rerender(<TravelChip travel={{ minutes: 120, from: "11:00", clash: true }} />);
   expect(screen.getByText("Travel 2 h · from 11:00")).toBeInTheDocument();
+  expect(screen.getByText("Travel overlaps the visit before")).toBeInTheDocument();
+  rerender(<TravelChip travel={{ minutes: 45, from: "11:15", clash: true }} />);
+  expect(screen.getByText("Travel 45 min · from 11:15")).toBeInTheDocument();
   expect(screen.getByText("Travel overlaps the visit before")).toBeInTheDocument();
   rerender(<TravelChip travel={{ minutes: 0, from: "12:00", clash: false }} />);
   expect(container).toBeEmptyDOMElement();

@@ -14,7 +14,7 @@ export const appSettings = mysqlTable("app_settings", {
   updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
 });
 
-// How long a visit is for a number of children (half-hour steps). autoApprove: a WhatsApp request with that many children
+// How long a visit is for a number of children, in minutes. autoApprove: a WhatsApp request with that many children
 // becomes a reservation without staff, unless its area needs staff approval (used once the bot chooses the barber).
 export const visitLengths = mysqlTable("visit_lengths", {
   children: int("children").primaryKey(),

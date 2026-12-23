@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-// Travel minutes in half-hour steps; a pair with no row counts as 0.
-const minutes = z.number().int().min(0).max(480).refine(value => value % 30 === 0);
+// Travel in whole minutes; a pair with no row counts as 0.
+const minutes = z.number().int().min(0).max(480);
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
 /** No two entries for the same pair, in either order; an area pair must be two different areas. */

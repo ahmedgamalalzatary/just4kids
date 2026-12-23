@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEmployees, useSettings, useUpdateSettings } from "@/lib/api/hooks";
+import { parseMinutes } from "@/lib/duration";
 
 const HOURS_ERROR = "Enter a whole number of hours from 1 to 168, or leave it empty.";
 const ROWS_ERROR = "Each number of children can have one row only, from 0 to 20.";
@@ -23,9 +24,7 @@ function parseHours(text: string): { value: number | null } | null {
   const value = Number(text);
   return Number.isInteger(value) && value >= 1 && value <= 168 ? { value } : null;
 }
-/** Half-hour choices from min to max minutes, labelled in hours. */
-const halfHourOptions = (min: number, max: number) => Array.from({ length: (max - min) / 30 + 1 }, (_, index) => min + index * 30)
-  .map(minutes => <option key={minutes} value={minutes}>{minutes === 0 ? "Nothing" : `${minutes / 60} h`}</option>);
+const MINUTES_ERROR = "Visit lengths must be whole minutes from 1 to 480, and the extra service from 0 to 240.";
 
 /** Starts from the saved value; the page mounts it only once the settings have loaded. */
 function CancellationForm({ saved }: { saved: number | null }) {
@@ -52,20 +51,21 @@ function CancellationForm({ saved }: { saved: number | null }) {
   );
 }
 
-type Row = { key: number; children: string; minutes: number; autoApprove: boolean };
+// Minutes are kept as typed until saving.
+type Row = { key: number; children: string; minutes: string; autoApprove: boolean };
 
 /** The visit length table (one row per number of children), the length for other counts, and what an extra service adds. */
 function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
   const update = useUpdateSettings();
-  const [rows, setRows] = useState<Row[]>(() => saved.visitLengths.map((row, key) => ({ key, ...row, children: String(row.children) })));
+  const [rows, setRows] = useState<Row[]>(() => saved.visitLengths.map((row, key) => ({ key, ...row, children: String(row.children), minutes: String(row.minutes) })));
   const [nextKey, setNextKey] = useState(saved.visitLengths.length);
-  const [defaultMinutes, setDefaultMinutes] = useState(saved.defaultVisitMinutes);
-  const [extraMinutes, setExtraMinutes] = useState(saved.extraServiceMinutes);
+  const [defaultMinutes, setDefaultMinutes] = useState(String(saved.defaultVisitMinutes));
+  const [extraMinutes, setExtraMinutes] = useState(String(saved.extraServiceMinutes));
   const [error, setError] = useState<string | undefined>();
   const change = (key: number, patch: Partial<Row>) => setRows(current => current.map(row => row.key === key ? { ...row, ...patch } : row));
   const add = () => {
     const children = Math.min(20, Math.max(0, ...rows.map(row => Number(row.children) || 0)) + 1);
-    setRows(current => [...current, { key: nextKey, children: String(children), minutes: 60, autoApprove: false }]);
+    setRows(current => [...current, { key: nextKey, children: String(children), minutes: "60", autoApprove: false }]);
     setNextKey(nextKey + 1);
   };
 
@@ -73,9 +73,11 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
     event.preventDefault();
     const counts = rows.map(row => Number(row.children));
     if (rows.some(row => !row.children.trim()) || counts.some(count => !Number.isInteger(count) || count < 0 || count > 20) || new Set(counts).size !== counts.length) { setError(ROWS_ERROR); return; }
+    const lengths = rows.map(row => parseMinutes(row.minutes, 1, 480)), defaultVisitMinutes = parseMinutes(defaultMinutes, 1, 480), extraServiceMinutes = parseMinutes(extraMinutes, 0, 240);
+    if (lengths.some(minutes => minutes === null) || defaultVisitMinutes === null || extraServiceMinutes === null) { setError(MINUTES_ERROR); return; }
     setError(undefined);
-    const visitLengths = rows.map(row => ({ children: Number(row.children), minutes: row.minutes, autoApprove: row.autoApprove })).sort((a, b) => a.children - b.children);
-    update.mutate({ defaultVisitMinutes: defaultMinutes, extraServiceMinutes: extraMinutes, visitLengths }, { onSuccess: () => toast.success("Visit lengths saved") });
+    const visitLengths = rows.map((row, index) => ({ children: Number(row.children), minutes: lengths[index]!, autoApprove: row.autoApprove })).sort((a, b) => a.children - b.children);
+    update.mutate({ defaultVisitMinutes, extraServiceMinutes, visitLengths }, { onSuccess: () => toast.success("Visit lengths saved") });
   };
 
   return (
@@ -84,7 +86,7 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
         <TableHeader>
           <TableRow>
             <TableHead>Children</TableHead>
-            <TableHead>Visit length</TableHead>
+            <TableHead>Visit length (minutes)</TableHead>
             <TableHead>Auto-approve</TableHead>
             <TableHead><span className="sr-only">Actions</span></TableHead>
           </TableRow>
@@ -94,7 +96,7 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
             <TableRow key={row.key}>
               <TableCell><Input className="w-24" type="number" inputMode="numeric" min={0} max={20} step={1} aria-label={`Number of children, row ${rows.indexOf(row) + 1}`} value={row.children} onChange={event => change(row.key, { children: event.target.value })} /></TableCell>
               <TableCell>
-                <select className={selectClass} aria-label={`Length for ${row.children} children`} value={row.minutes} onChange={event => change(row.key, { minutes: Number(event.target.value) })}>{halfHourOptions(30, 480)}</select>
+                <Input className="w-24" type="number" inputMode="numeric" min={1} max={480} step={1} aria-label={`Minutes for ${row.children} children`} value={row.minutes} onChange={event => change(row.key, { minutes: event.target.value })} />
               </TableCell>
               <TableCell><input type="checkbox" className="size-4 accent-primary" aria-label={`Auto-approve ${row.children} children`} checked={row.autoApprove} onChange={event => change(row.key, { autoApprove: event.target.checked })} /></TableCell>
               <TableCell className="text-end">
@@ -105,12 +107,12 @@ function VisitLengthsForm({ saved }: { saved: SettingsResponse }) {
         </TableBody>
       </Table>
       <div><Button type="button" variant="outline" size="sm" onClick={add}><Plus aria-hidden />Add row</Button></div>
-      <div className="grid gap-4 sm:grid-cols-2 sm:max-w-lg">
-        <Field label="Other numbers of children" hint="Used when the number of children has no row.">
-          <select className={selectClass} value={defaultMinutes} onChange={event => setDefaultMinutes(Number(event.target.value))}>{halfHourOptions(30, 480)}</select>
+      <div className="grid gap-4 sm:grid-cols-2 sm:max-w-2xl">
+        <Field label="Other numbers of children (minutes)" hint="Used when the number of children has no row.">
+          <Input type="number" inputMode="numeric" min={1} max={480} step={1} value={defaultMinutes} onChange={event => setDefaultMinutes(event.target.value)} />
         </Field>
-        <Field label="Extra service adds">
-          <select className={selectClass} value={extraMinutes} onChange={event => setExtraMinutes(Number(event.target.value))}>{halfHourOptions(0, 240)}</select>
+        <Field label="Extra service adds (minutes)" hint="0: nothing.">
+          <Input type="number" inputMode="numeric" min={0} max={240} step={1} value={extraMinutes} onChange={event => setExtraMinutes(event.target.value)} />
         </Field>
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -165,7 +167,7 @@ function SettingsScreen() {
           <Card>
             <CardHeader>
               <CardTitle>Visit length</CardTitle>
-              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). WhatsApp offers whole hours, so a half hour is rounded up there. Auto-approve books a confirmed WhatsApp request at once with the suggested barber, unless its area needs staff (Areas page).</CardDescription>
+              <CardDescription>How long a WhatsApp visit is for each number of children (0 is adults only). Lengths are in minutes. WhatsApp offers whole hours, so it rounds minutes up to the next hour (45 minutes is booked as 1 hour there). Auto-approve books a confirmed WhatsApp request at once with the suggested barber, unless its area needs staff (Areas page).</CardDescription>
             </CardHeader>
             <CardContent><VisitLengthsForm saved={settings.data} /></CardContent>
           </Card>

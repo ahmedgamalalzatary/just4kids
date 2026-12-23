@@ -59,23 +59,47 @@ it("edits the visit length table, the other-counts length and the extra service,
   const fetch = mount(null);
   const table = within(await screen.findByRole("table", { name: "Visit length by number of children" }));
   expect(table.getAllByRole("row")).toHaveLength(3);
-  // Change 2 children to 2.5 hours and auto-approve 1 child.
-  await userEvent.selectOptions(table.getByLabelText("Length for 2 children"), "150");
+  // Lengths are typed in minutes. Change 1 child to 45 minutes and auto-approve it.
+  expect(table.getByLabelText("Minutes for 2 children")).toHaveValue(120);
+  await userEvent.clear(table.getByLabelText("Minutes for 1 children"));
+  await userEvent.type(table.getByLabelText("Minutes for 1 children"), "45");
   await userEvent.click(table.getByRole("checkbox", { name: "Auto-approve 1 children" }));
-  // Add a row for 4 children with 3 hours, then remove the 2 children row.
+  // Add a row for 4 children with 185 minutes, then remove the 2 children row.
   await userEvent.click(screen.getByRole("button", { name: "Add row" }));
   const added = table.getAllByLabelText(/^Number of children/).at(-1)!;
   await userEvent.clear(added);
   await userEvent.type(added, "4");
-  await userEvent.selectOptions(table.getAllByLabelText(/^Length for/).at(-1)!, "180");
+  const addedMinutes = table.getAllByLabelText(/^Minutes for/).at(-1)!;
+  await userEvent.clear(addedMinutes);
+  await userEvent.type(addedMinutes, "185");
   await userEvent.click(table.getByRole("button", { name: "Remove 2 children" }));
-  await userEvent.selectOptions(screen.getByLabelText("Other numbers of children"), "90");
-  await userEvent.selectOptions(screen.getByLabelText("Extra service adds"), "0");
+  await userEvent.clear(screen.getByLabelText("Other numbers of children (minutes)"));
+  await userEvent.type(screen.getByLabelText("Other numbers of children (minutes)"), "20");
+  await userEvent.clear(screen.getByLabelText("Extra service adds (minutes)"));
+  await userEvent.type(screen.getByLabelText("Extra service adds (minutes)"), "0");
   await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
   await waitFor(() => expect(saved(fetch)).toEqual([{
-    defaultVisitMinutes: 90, extraServiceMinutes: 0,
-    visitLengths: [{ children: 1, minutes: 60, autoApprove: true }, { children: 4, minutes: 180, autoApprove: false }],
+    defaultVisitMinutes: 20, extraServiceMinutes: 0,
+    visitLengths: [{ children: 1, minutes: 45, autoApprove: true }, { children: 4, minutes: 185, autoApprove: false }],
   }]));
+});
+
+it("refuses minutes that are not whole or out of range", async () => {
+  const fetch = mount(null);
+  const table = within(await screen.findByRole("table", { name: "Visit length by number of children" }));
+  for (const [label, value] of [["Minutes for 1 children", "0"], ["Minutes for 1 children", "481"], ["Minutes for 1 children", "45.5"]] as const) {
+    await userEvent.clear(table.getByLabelText(label));
+    if (value) await userEvent.type(table.getByLabelText(label), value);
+    await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
+    expect(await screen.findByText("Visit lengths must be whole minutes from 1 to 480, and the extra service from 0 to 240.")).toBeInTheDocument();
+  }
+  await userEvent.clear(table.getByLabelText("Minutes for 1 children"));
+  await userEvent.type(table.getByLabelText("Minutes for 1 children"), "60");
+  await userEvent.clear(screen.getByLabelText("Extra service adds (minutes)"));
+  await userEvent.type(screen.getByLabelText("Extra service adds (minutes)"), "241");
+  await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
+  expect(await screen.findByText("Visit lengths must be whole minutes from 1 to 480, and the extra service from 0 to 240.")).toBeInTheDocument();
+  expect(saved(fetch)).toEqual([]);
 });
 
 it("refuses two rows for the same number of children", async () => {

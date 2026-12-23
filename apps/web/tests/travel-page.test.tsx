@@ -41,13 +41,24 @@ afterEach(() => vi.unstubAllGlobals());
 it("keeps the governorate table the same both ways and saves each pair once", async () => {
   const fetch = mount();
   const table = within(await screen.findByRole("table", { name: "Travel between governorates" }));
-  expect(table.getByLabelText("Capital to Jahra")).toHaveValue("60");
-  expect(table.getByLabelText("Jahra to Capital")).toHaveValue("60");
-  await userEvent.selectOptions(table.getByLabelText("Jahra to Capital"), "90");
-  expect(table.getByLabelText("Capital to Jahra")).toHaveValue("90");
-  await userEvent.selectOptions(table.getByLabelText("Jahra to Jahra"), "30");
+  // Minutes, typed; empty is no travel.
+  expect(table.getByLabelText("Capital to Jahra")).toHaveValue(60);
+  expect(table.getByLabelText("Jahra to Capital")).toHaveValue(60);
+  await userEvent.clear(table.getByLabelText("Jahra to Capital"));
+  await userEvent.type(table.getByLabelText("Jahra to Capital"), "95");
+  expect(table.getByLabelText("Capital to Jahra")).toHaveValue(95);
+  await userEvent.type(table.getByLabelText("Jahra to Jahra"), "15");
   await userEvent.click(screen.getByRole("button", { name: "Save travel table" }));
-  await waitFor(() => expect(puts(fetch)).toEqual([{ governorateTimes: [{ a: C, b: J, minutes: 90 }, { a: J, b: J, minutes: 30 }] }]));
+  await waitFor(() => expect(puts(fetch)).toEqual([{ governorateTimes: [{ a: C, b: J, minutes: 95 }, { a: J, b: J, minutes: 15 }] }]));
+});
+
+it("refuses travel that is not a whole number of minutes from 0 to 480", async () => {
+  const fetch = mount();
+  const table = within(await screen.findByRole("table", { name: "Travel between governorates" }));
+  await userEvent.type(table.getByLabelText("Jahra to Jahra"), "481");
+  await userEvent.click(screen.getByRole("button", { name: "Save travel table" }));
+  expect(await screen.findByText("Travel must be a whole number of minutes from 0 to 480.")).toBeInTheDocument();
+  expect(puts(fetch)).toEqual([]);
 });
 
 it("saves only the area governorates that changed", async () => {
@@ -77,9 +88,10 @@ it("adds an area-to-area override and refuses one from an area to itself", async
   await userEvent.click(screen.getByRole("button", { name: "Save area overrides" }));
   expect(await screen.findByText("Each override needs two different areas, once per pair.")).toBeInTheDocument();
   await userEvent.selectOptions(screen.getByLabelText("Override 1 second area"), A2);
-  await userEvent.selectOptions(screen.getByLabelText("Override 1 length"), "0");
+  await userEvent.clear(screen.getByLabelText("Override 1 minutes"));
+  await userEvent.type(screen.getByLabelText("Override 1 minutes"), "25");
   await userEvent.click(screen.getByRole("button", { name: "Save area overrides" }));
-  await waitFor(() => expect(puts(fetch)).toEqual([{ areaTimes: [{ a: A1, b: A2, minutes: 0 }] }]));
+  await waitFor(() => expect(puts(fetch)).toEqual([{ areaTimes: [{ a: A1, b: A2, minutes: 25 }] }]));
 });
 
 it("adds a governorate", async () => {

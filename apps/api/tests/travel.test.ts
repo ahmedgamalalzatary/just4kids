@@ -94,9 +94,10 @@ describe("travel settings", () => {
 
   it("replaces the governorate table, storing each pair once whichever way it was sent", async () => {
     const { send, read } = await admin();
-    const saved = await send("put", "/travel", { governorateTimes: [{ a: gov(6), b: gov(2), minutes: 90 }, { a: gov(3), b: gov(3), minutes: 30 }] });
+    // Any whole number of minutes.
+    const saved = await send("put", "/travel", { governorateTimes: [{ a: gov(6), b: gov(2), minutes: 95 }, { a: gov(3), b: gov(3), minutes: 15 }] });
     expect(saved.status).toBe(200);
-    expect(saved.body.governorateTimes).toEqual([{ a: gov(2), b: gov(6), minutes: 90 }, { a: gov(3), b: gov(3), minutes: 30 }]);
+    expect(saved.body.governorateTimes).toEqual([{ a: gov(2), b: gov(6), minutes: 95 }, { a: gov(3), b: gov(3), minutes: 15 }]);
     expect((await read()).governorateTimes).toHaveLength(2);
   });
 
@@ -130,8 +131,9 @@ describe("travel settings", () => {
     const [first, second] = areaIds as [string, string];
     for (const body of [
       {}, { other: [] },
-      { governorateTimes: [{ a: gov(1), b: gov(2), minutes: 45 }] },
-      { governorateTimes: [{ a: gov(1), b: gov(2), minutes: 510 }] },
+      { governorateTimes: [{ a: gov(1), b: gov(2), minutes: 45.5 }] },
+      { governorateTimes: [{ a: gov(1), b: gov(2), minutes: 481 }] },
+      { governorateTimes: [{ a: gov(1), b: gov(2), minutes: -1 }] },
       { governorateTimes: [{ a: gov(1), b: gov(2), minutes: 30 }, { a: gov(2), b: gov(1), minutes: 60 }] },
       { governorateTimes: [{ a: gov(1), b: randomUUID(), minutes: 30 }] },
       { areaTimes: [{ a: first, b: first, minutes: 30 }] },

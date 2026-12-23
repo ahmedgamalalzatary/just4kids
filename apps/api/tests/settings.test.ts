@@ -76,11 +76,13 @@ describe("system settings", () => {
 
   it("replaces the visit length table and saves the other-counts and extra service lengths", async () => {
     const put = await writer();
-    const rows = [{ children: 4, minutes: 180, autoApprove: false }, { children: 1, minutes: 90, autoApprove: true }];
-    const saved = await put({ visitLengths: rows, defaultVisitMinutes: 90, extraServiceMinutes: 0 });
+    // Any whole number of minutes.
+    const rows = [{ children: 4, minutes: 185, autoApprove: false }, { children: 1, minutes: 45, autoApprove: true }];
+    const saved = await put({ visitLengths: rows, defaultVisitMinutes: 20, extraServiceMinutes: 15 });
     expect(saved.status).toBe(200);
     // Rows come back sorted by the number of children.
-    expect(saved.body).toEqual({ ...defaults, defaultVisitMinutes: 90, extraServiceMinutes: 0, visitLengths: [rows[1], rows[0]] });
+    expect(saved.body).toEqual({ ...defaults, defaultVisitMinutes: 20, extraServiceMinutes: 15, visitLengths: [rows[1], rows[0]] });
+    expect((await put({ extraServiceMinutes: 0 })).body.extraServiceMinutes).toBe(0);
     expect((await put({ visitLengths: [] })).body.visitLengths).toEqual([]);
     await restore();
   });
@@ -106,8 +108,8 @@ describe("system settings", () => {
     const row = { children: 1, minutes: 60, autoApprove: false };
     for (const body of [
       ...[0, -1, 1.5, 169, "3"].map(lateCancellationHours => ({ lateCancellationHours })),
-      { defaultVisitMinutes: 45 }, { defaultVisitMinutes: 0 }, { defaultVisitMinutes: 510 }, { extraServiceMinutes: 20 }, { extraServiceMinutes: 270 }, { extraServiceBarberId: "Heneer" },
-      { visitLengths: [row, row] }, { visitLengths: [{ ...row, minutes: 75 }] }, { visitLengths: [{ ...row, children: 21 }] }, { visitLengths: [{ children: 1, minutes: 60 }] },
+      { defaultVisitMinutes: 45.5 }, { defaultVisitMinutes: 0 }, { defaultVisitMinutes: 481 }, { extraServiceMinutes: 20.5 }, { extraServiceMinutes: -1 }, { extraServiceMinutes: 241 }, { extraServiceBarberId: "Heneer" },
+      { visitLengths: [row, row] }, { visitLengths: [{ ...row, minutes: 75.5 }] }, { visitLengths: [{ ...row, minutes: 0 }] }, { visitLengths: [{ ...row, children: 21 }] }, { visitLengths: [{ children: 1, minutes: 60 }] },
       { other: 1 }, {},
     ]) expect((await put(body)).status, JSON.stringify(body)).toBe(400);
     const session = await adminSession();
