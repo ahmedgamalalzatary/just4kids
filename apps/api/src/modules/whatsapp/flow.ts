@@ -35,7 +35,9 @@ export const DEFAULT_VISIT: VisitLengths = { lengths: [{ children: 1, minutes: 6
 export type BarberVisit = { reference: string; date: string; startTime: string; endTime: string; barber: { name: string; phone: string | null } };
 export type FlowTravel = { settings: TravelSettings; days: Record<string, Record<string, DayVisit[]>> };
 // extraBarberId: the barber of every visit with an extra service (dashboard settings); none, or one no longer in barbers, means any barber.
-export type FlowContext = { travel?: FlowTravel; favoriteBarberId?: string | null; extraBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
+// holidays: the days the salon is closed, by date, each with the admin's message (Arabic, and English when set): listed among the days and answered with the message.
+export type FlowHolidays = Record<string, { messageAr: string; messageEn: string | null }>;
+export type FlowContext = { holidays?: FlowHolidays; travel?: FlowTravel; favoriteBarberId?: string | null; extraBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
 export type StaffNotice =
   // automatic: set by the service when the request was auto-approved: the reservation it became.
   | { type: "new_request"; details: WhatsAppRequestDetails; automatic?: { bookingId: string; reference: string } }
@@ -255,8 +257,10 @@ function openStarts(state: WhatsAppFlow, context: FlowContext, date: string) {
   const barbers = bookable(state, context), starts = [...new Set(barbers.flatMap(barber => barberFree(barber.id, context)[date] ?? []))].sort();
   return starts.filter(start => state.area ? candidates(state, context, date, start).length > 0 : barbers.some(barber => barberWindow(barber.id, state, context, date, start, true)));
 }
-/** A date is open when some barber has time for the visit that day; the barber is chosen after the address. */
-const openDates = (state: WhatsAppFlow, context: FlowContext) => bookingDays(context.now).filter(date => openStarts(state, context, date).length);
+/** A date is open when it is not a holiday and some barber has time for the visit that day; the barber is chosen after the address. */
+const openDates = (state: WhatsAppFlow, context: FlowContext) => bookingDays(context.now).filter(date => !context.holidays?.[date] && openStarts(state, context, date).length);
+/** The days listed to the client: the open ones and the holidays, which are answered with their message. */
+const listedDates = (state: WhatsAppFlow, context: FlowContext) => bookingDays(context.now).filter(date => context.holidays?.[date] || openStarts(state, context, date).length);
 // The most start times listed for one barber when no barber can come at the time chosen.
 const TIMES_PER_BARBER = 3;
 /**
@@ -288,7 +292,7 @@ const offeredTimes = (state: WhatsAppFlow, context: FlowContext) => (state.offer
 });
 /** The current choices of a list that depends on the barbers' free time. */
 function freshChoices(state: WhatsAppFlow, context: FlowContext) {
-  if (state.step === "date") return openDates(state, context);
+  if (state.step === "date") return listedDates(state, context);
   if (state.step === "barberTimes") return state.date ? barberTimes(state, context) : [];
   if (state.step === "suggest" || state.step === "barber") return state.date && state.startTime ? barberChoices(state, context) : [];
   if (state.step === "time") return openStarts(state, context, state.date!);
@@ -504,6 +508,9 @@ function salonService(state: WhatsAppFlow, context: FlowContext, branch: string 
 function pickDate(state: WhatsAppFlow, date: string, context: FlowContext): Turn {
   const rest = { ...state };
   delete rest.resume;
+  // A holiday is answered with the admin's message, in English only when one is set, and the days are listed again.
+  const holiday = context.holidays?.[date];
+  if (holiday) return stay(state, context, state.language === "en" && holiday.messageEn ? holiday.messageEn : holiday.messageAr);
   return openDates(state, context).includes(date) ? move({ ...rest, date }, "time", context) : stay(state, context, copy[state.language ?? "ar"].taken);
 }
 // Staff are told when no barber could come this many times.

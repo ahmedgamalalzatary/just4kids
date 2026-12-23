@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "@just4kids/db";
 import { ADDRESS_NOT_PROVIDED } from "@just4kids/contracts";
 import type { WhatsAppRequestDetails } from "@just4kids/db/schema";
-import { accounts, appSettings, areas, bookingRevisions, bookingVisitEvents, branches, bookings, clientAddresses, clients, employeeWorkDays, employeeWorkIntervals, employees, visitLengths, whatsappConversations, whatsappMessages, whatsappRequests } from "@just4kids/db/schema";
+import { accounts, appSettings, areas, bookingRevisions, bookingVisitEvents, branches, bookings, clientAddresses, clients, employeeWorkDays, employeeWorkIntervals, employees, holidays, visitLengths, whatsappConversations, whatsappMessages, whatsappRequests } from "@just4kids/db/schema";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/modules/auth/index.js";
 import { apiEnvSchema } from "../src/configs/env.js";
@@ -486,6 +486,21 @@ describe("staff approval", () => {
     await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
     const details = (await stored(phone)).requests.at(-1)!.details as WhatsAppRequestDetails;
     expect(Number(details.endTime.slice(0, 2)) - Number(details.startTime.slice(0, 2))).toBe(3);
+  });
+
+  it("answers a day the admin made a holiday with its message, and lists the days again", async () => {
+    const date = new Date(Date.now() + 3 * 3_600_000 + 2 * 86_400_000).toISOString().slice(0, 10);
+    const label = new Date(`${date}T12:00:00.000Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    await connection.db.insert(holidays).values({ date, messageAr: "عطلة", messageEn: "Happy holiday! We are closed that day, please choose another one.", createdAt: new Date() });
+    try {
+      const { phone } = client();
+      for (const text of ["مرحبا", "1", "1", "1", "1", "7"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+      await deliver(h.app, payload(phone, listOption(label)!)); await h.whatsapp.idle();
+      expect(h.sent.at(-1)!.text).toMatch(/^Happy holiday! We are closed that day, please choose another one\.\n\n📅 Preferred date:/);
+      expect((await stored(phone)).conversation!.flow).toMatchObject({ step: "date" });
+    } finally {
+      await connection.db.delete(holidays);
+    }
   });
 
   it("offers a visit with an extra service only with the dashboard's extra services barber", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SettingsPage from "@/app/(app)/settings/page";
@@ -7,6 +7,7 @@ import { sessionKey } from "@/lib/api/session";
 
 const startRows = [{ children: 1, minutes: 60, autoApprove: false, extraMinutes: null }, { children: 2, minutes: 120, autoApprove: false, extraMinutes: 30 }];
 function mount(initial: number | null) {
+  let holidays: { date: string; messageAr: string; messageEn: string | null }[] = [{ date: "2099-01-01", messageAr: "عطلة رأس السنة", messageEn: "Closed for the new year" }];
   let settings: Record<string, unknown> = { lateCancellationHours: initial, defaultVisitMinutes: 60, extraServiceMinutes: 60, extraServiceBarberId: null, visitLengths: startRows };
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -16,6 +17,17 @@ function mount(initial: number | null) {
     }
     if (url === "/api/settings") return new Response(JSON.stringify(settings));
     if (url === "/api/employees") return new Response(JSON.stringify({ employees: [] }));
+    if (url === "/api/holidays" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      const added = { date: body.date, messageAr: body.messageAr, messageEn: body.messageEn || null };
+      holidays = [...holidays, added].sort((a, b) => a.date.localeCompare(b.date));
+      return new Response(JSON.stringify(added), { status: 201 });
+    }
+    if (url.startsWith("/api/holidays/") && init?.method === "DELETE") {
+      holidays = holidays.filter(holiday => holiday.date !== url.slice("/api/holidays/".length));
+      return new Response(null, { status: 204 });
+    }
+    if (url === "/api/holidays") return new Response(JSON.stringify({ holidays }));
     throw new Error(`Unexpected request ${url}`);
   });
   vi.stubGlobal("fetch", fetch);
@@ -116,4 +128,50 @@ it("refuses two rows for the same number of children", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Save visit lengths" }));
   expect(await screen.findByText("Each number of children can have one row only, from 0 to 20.")).toBeInTheDocument();
   expect(saved(fetch)).toEqual([]);
+});
+
+const holidayCalls = (fetch: ReturnType<typeof mount>) => fetch.mock.calls.filter(([url, init]) => String(url).startsWith("/api/holidays") && init?.method && init.method !== "GET").map(([url, init]) => [init!.method, String(url), init!.body ? JSON.parse(String(init!.body)) : null]);
+
+it("lists the holidays and adds one with its Arabic and English messages", async () => {
+  const fetch = mount(null);
+  const table = within(await screen.findByRole("table", { name: "Holidays" }));
+  expect(await table.findByText("عطلة رأس السنة")).toBeInTheDocument();
+  expect(table.getByText("Closed for the new year")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Holiday date"), { target: { value: "2099-12-25" } });
+  await userEvent.type(screen.getByLabelText("Message in Arabic"), "عيد ميلاد مجيد، اليوم عطلة");
+  await userEvent.type(screen.getByLabelText(/^Message in English/), "Merry Christmas! Today is a holiday, please try another day.");
+  await userEvent.click(screen.getByRole("button", { name: "Add holiday" }));
+  await waitFor(() => expect(holidayCalls(fetch)).toEqual([["POST", "/api/holidays", { date: "2099-12-25", messageAr: "عيد ميلاد مجيد، اليوم عطلة", messageEn: "Merry Christmas! Today is a holiday, please try another day." }]]));
+  expect(await table.findByText("عيد ميلاد مجيد، اليوم عطلة")).toBeInTheDocument();
+  // The form is cleared for the next one.
+  expect(screen.getByLabelText("Message in Arabic")).toHaveValue("");
+});
+
+it("sends an empty English message as none", async () => {
+  const fetch = mount(null);
+  await screen.findByRole("table", { name: "Holidays" });
+  fireEvent.change(screen.getByLabelText("Holiday date"), { target: { value: "2099-12-25" } });
+  await userEvent.type(screen.getByLabelText("Message in Arabic"), "عطلة");
+  await userEvent.click(screen.getByRole("button", { name: "Add holiday" }));
+  await waitFor(() => expect(holidayCalls(fetch)).toEqual([["POST", "/api/holidays", { date: "2099-12-25", messageAr: "عطلة", messageEn: null }]]));
+});
+
+it("asks for the day and the Arabic message before adding a holiday", async () => {
+  const fetch = mount(null);
+  await screen.findByRole("table", { name: "Holidays" });
+  await userEvent.click(screen.getByRole("button", { name: "Add holiday" }));
+  expect(await screen.findByText("Choose the day and write the Arabic message.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Holiday date"), { target: { value: "2099-12-25" } });
+  await userEvent.type(screen.getByLabelText("Message in Arabic"), "   ");
+  await userEvent.click(screen.getByRole("button", { name: "Add holiday" }));
+  expect(screen.getByText("Choose the day and write the Arabic message.")).toBeInTheDocument();
+  expect(holidayCalls(fetch)).toEqual([]);
+});
+
+it("removes a holiday", async () => {
+  const fetch = mount(null);
+  const table = within(await screen.findByRole("table", { name: "Holidays" }));
+  await userEvent.click(await table.findByRole("button", { name: "Remove holiday 2099-01-01" }));
+  await waitFor(() => expect(holidayCalls(fetch)).toEqual([["DELETE", "/api/holidays/2099-01-01", null]]));
+  expect(await screen.findByText("No holidays coming up.")).toBeInTheDocument();
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { bookingResponseSchema } from "@just4kids/contracts";
@@ -17,6 +17,7 @@ function mount() {
   queries.setQueryData(keys.client(id), { id, addresses: [{ id, ...address }] });
   queries.setQueryData(keys.employees, [{ id, displayName: "Lenny", enabled: true }]);
   queries.setQueryData([...keys.areas, "active"], [{ id, name: "Hawally" }]);
+  queries.setQueryData(keys.holidays, [{ date: "2099-01-06", messageAr: "عطلة رأس السنة", messageEn: "Closed for the new year" }]);
   const writes: unknown[] = [];
   vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url) === `/api/bookings/${id}` && init?.method === "PATCH") {
@@ -49,4 +50,15 @@ it("keeps an incomplete address in the editor instead of saving it", async () =>
   await userEvent.click(screen.getByRole("button", { name: "Save edit" }));
   expect(await screen.findByText("Enter the street")).toBeInTheDocument();
   expect(writes).toEqual([]);
+});
+
+it("warns when the reservation is moved to a holiday, and still saves it", async () => {
+  const writes = mount();
+  expect(screen.queryByText(/This day is a holiday/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2099-01-06" } });
+  expect(await screen.findByText(/This day is a holiday/)).toBeInTheDocument();
+  expect(screen.getByText("عطلة رأس السنة")).toBeInTheDocument();
+  expect(screen.getByText("Closed for the new year")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save edit" }));
+  await waitFor(() => expect(writes).toEqual([expect.objectContaining({ date: "2099-01-06" })]));
 });

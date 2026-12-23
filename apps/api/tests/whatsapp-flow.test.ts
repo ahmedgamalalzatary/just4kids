@@ -161,6 +161,41 @@ describe("WhatsApp flow", () => {
     expect(turn.reply).toContain("📅 Preferred date:\n\n1. Fri 30 Oct\n2. Sun 1 Nov\n3. Thu 5 Nov\n4. Back to the previous step");
   });
 
+  describe("holidays", () => {
+    // 1 November has free time, 3 November has none; both are holidays, 1 November with no English message.
+    const closed: FlowContext = { ...context, holidays: {
+      "2026-11-01": { messageAr: "اليوم عطلة، شكراً لكم، اختاروا يوماً آخر", messageEn: null },
+      "2026-11-03": { messageAr: "عطلة", messageEn: "Merry Christmas! We are closed, please choose another day." },
+    } };
+    const atDate = { step: "date" as const, language: "en" as const, who: "boy" as const, children: 1, extra: null };
+
+    it("lists the holidays of the next 7 days with the open days", async () => {
+      const turn = await advance({ step: "extra", language: "en", who: "boy", children: 1 }, "7", closed, noAi);
+      expect(turn.state).toMatchObject({ step: "date", offered: ["2026-10-30", "2026-11-01", "2026-11-03", "2026-11-05"] });
+    });
+
+    it("answers a holiday with the admin's message in the client's language, and lists the days again", async () => {
+      const dates = await advance({ step: "extra", language: "en", who: "boy", children: 1 }, "7", closed, noAi);
+      const english = await advance(dates.state, "3", closed, noAi);
+      expect(english.state).toMatchObject({ step: "date", offered: ["2026-10-30", "2026-11-01", "2026-11-03", "2026-11-05"] });
+      expect(english.state.date).toBeUndefined();
+      expect(english.reply).toMatch(/^Merry Christmas! We are closed, please choose another day\.\n\n📅 Preferred date:/);
+      // No English message: the Arabic one.
+      expect((await advance(dates.state, "2", closed, noAi)).reply).toMatch(/^اليوم عطلة، شكراً لكم، اختاروا يوماً آخر\n\n/);
+      const arabic = await advance({ ...dates.state, language: "ar" }, "3", closed, noAi);
+      expect(arabic.reply).toMatch(/^عطلة\n\n/);
+      // Another day still works.
+      expect((await advance(english.state, "4", closed, noAi)).state).toMatchObject({ step: "time", date: "2026-11-05" });
+    });
+
+    it("answers a holiday typed as a date the same way", async () => {
+      const ai = vi.fn(async () => ({ reply: "", value: { date: "2026-11-03" } }));
+      const turn = await advance({ ...atDate, offered: ["2026-10-30", "2026-11-01", "2026-11-03", "2026-11-05"] }, "Tuesday", closed, ai);
+      expect(turn.state.step).toBe("date");
+      expect(turn.reply).toMatch(/^Merry Christmas!/);
+    });
+  });
+
   it("lists the start times at which any barber is free on the chosen day, without asking for a barber", async () => {
     const one = await walk({ step: "date", language: "en", who: "boy", children: 1 }, "2");
     expect(one.state).toMatchObject({ step: "time", date: "2026-11-01", offered: ["09:00"] });

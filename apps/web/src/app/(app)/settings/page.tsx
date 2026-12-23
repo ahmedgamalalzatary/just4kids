@@ -11,8 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useEmployees, useSettings, useUpdateSettings } from "@/lib/api/hooks";
+import { Textarea } from "@/components/ui/textarea";
+import { useAddHoliday, useEmployees, useHolidays, useRemoveHoliday, useSettings, useUpdateSettings } from "@/lib/api/hooks";
 import { parseMinutes } from "@/lib/duration";
+import { formatDate, kuwaitNow } from "@/lib/kuwait-time";
 
 const HOURS_ERROR = "Enter a whole number of hours from 1 to 168, or leave it empty.";
 const ROWS_ERROR = "Each number of children can have one row only, from 0 to 20.";
@@ -155,6 +157,76 @@ function ExtraBarberForm({ saved }: { saved: string | null }) {
   );
 }
 
+const HOLIDAY_ERROR = "Choose the day and write the Arabic message.";
+
+/** Days the whole salon is closed: WhatsApp clients who pick one get its message, and staff booking it see a warning. */
+function HolidaysForm() {
+  const holidays = useHolidays();
+  const addHoliday = useAddHoliday();
+  const removeHoliday = useRemoveHoliday();
+  const [date, setDate] = useState("");
+  const [messageAr, setMessageAr] = useState("");
+  const [messageEn, setMessageEn] = useState("");
+  const [error, setError] = useState<string | undefined>();
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!date || !messageAr.trim()) { setError(HOLIDAY_ERROR); return; }
+    setError(undefined);
+    addHoliday.mutate({ date, messageAr: messageAr.trim(), messageEn: messageEn.trim() || null }, {
+      onSuccess: () => { toast.success("Holiday added"); setDate(""); setMessageAr(""); setMessageEn(""); },
+    });
+  };
+
+  return (
+    <div className="grid gap-6">
+      {holidays.isPending ? <LoadingRows rows={2} /> : holidays.isError ? <ErrorState error={holidays.error} onRetry={() => holidays.refetch()} /> : (
+        <Table aria-label="Holidays">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Day</TableHead>
+              <TableHead>Arabic message</TableHead>
+              <TableHead>English message</TableHead>
+              <TableHead><span className="sr-only">Actions</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {holidays.data.length ? holidays.data.map(holiday => (
+              <TableRow key={holiday.date}>
+                <TableCell className="whitespace-nowrap" data-numeric>{formatDate(holiday.date)}</TableCell>
+                <TableCell className="whitespace-normal" dir="rtl" lang="ar">{holiday.messageAr}</TableCell>
+                <TableCell className="whitespace-normal">{holiday.messageEn ?? <span className="text-muted-foreground">Arabic message</span>}</TableCell>
+                <TableCell className="text-end">
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove holiday ${holiday.date}`} disabled={removeHoliday.isPending} onClick={() => removeHoliday.mutate({ date: holiday.date }, { onSuccess: () => toast.success("Holiday removed") })}><Trash2 /></Button>
+                </TableCell>
+              </TableRow>
+            )) : (
+              <TableRow><TableCell colSpan={4} className="text-muted-foreground">No holidays coming up.</TableCell></TableRow>
+            )}
+          </TableBody>
+        </Table>
+      )}
+      <FormAlert error={removeHoliday.error} />
+      <form onSubmit={submit} noValidate className="grid gap-4 sm:max-w-2xl">
+        <Field label="Holiday date">
+          <Input type="date" dir="ltr" className="w-48" min={kuwaitNow().date} value={date} onChange={event => setDate(event.target.value)} />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Message in Arabic" hint="Sent to WhatsApp clients who pick this day.">
+            <Textarea dir="rtl" lang="ar" rows={3} maxLength={1000} value={messageAr} onChange={event => setMessageAr(event.target.value)} />
+          </Field>
+          <Field label="Message in English" optional hint="Sent to English chats. Empty: the Arabic message.">
+            <Textarea dir="ltr" rows={3} maxLength={1000} value={messageEn} onChange={event => setMessageEn(event.target.value)} />
+          </Field>
+        </div>
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        <FormAlert error={addHoliday.error} />
+        <div><Button type="submit" disabled={addHoliday.isPending}><Plus aria-hidden />Add holiday</Button></div>
+      </form>
+    </div>
+  );
+}
+
 function SettingsScreen() {
   const settings = useSettings();
   return (
@@ -182,6 +254,13 @@ function SettingsScreen() {
               <CardDescription>On WhatsApp the client chooses the extra service before the day, so the days and times offered are the chosen barber&apos;s only.</CardDescription>
             </CardHeader>
             <CardContent><ExtraBarberForm saved={settings.data.extraServiceBarberId} /></CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Holidays</CardTitle>
+              <CardDescription>Days the whole salon is closed. WhatsApp still lists the day, and a client who picks it gets the message in their language, then chooses another day. Staff making a reservation on that day see a warning but can still save it.</CardDescription>
+            </CardHeader>
+            <CardContent><HolidaysForm /></CardContent>
           </Card>
         </div>
       )}

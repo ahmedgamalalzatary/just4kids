@@ -11,6 +11,7 @@ import { EmployeeAvatar } from "@/components/avatar";
 import { PhoneBookingClient, type BookingClientSelection } from "@/components/phone-booking-client";
 import { Field, FormAlert } from "@/components/field";
 import { TravelWarning } from "@/components/travel";
+import { HolidayWarning } from "@/components/holiday";
 import { ErrorState, LoadingRows, PageHeader } from "@/components/page";
 import { SlotPills } from "@/components/booking-slot-pills";
 import { Button } from "@/components/ui/button";
@@ -177,6 +178,7 @@ function NewBookingScreen() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Date"><Input type="date" dir="ltr" min={kuwaitNow().date} value={date} onChange={event => { if (event.target.value) { setDate(event.target.value); setSlot(null); } }} /></Field>
                 </div>
+                <HolidayWarning date={date} />
                 <SlotPills key={`${barber.id}:${date}`} barber={barber} date={date} selected={slot?.startTime ?? null} selectedEnd={slot?.endTime ?? null} onSelect={setSlot} onAvailabilityChange={() => setSlot(null)} />
                 <p className="text-sm" role="status">
                   {slot ? <>Appointment: {formatDate(date)}, <span className="font-medium" data-numeric>{formatWindow(slot.startTime, slot.endTime)}</span></> : <span className="text-muted-foreground">No time selected yet.</span>}

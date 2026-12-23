@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BarberLocation, BookingWithClientCreate, SettingsResponse, SettingsUpdate, TravelResponse, TravelUpdate } from "@just4kids/contracts";
+import type { BarberLocation, BookingWithClientCreate, Holiday, HolidayCreate, HolidaysResponse, SettingsResponse, SettingsUpdate, TravelResponse, TravelUpdate } from "@just4kids/contracts";
 import type { ClientLookup } from "./types";
 import type {
   AreaCreate, AreaUpdate,
@@ -36,6 +36,7 @@ export const keys = {
   reports: ["reports"] as const,
   settings: ["settings"] as const,
   travel: ["travel"] as const,
+  holidays: ["holidays"] as const,
 };
 
 // Travel ---------------------------------------------------------------------
@@ -77,6 +78,21 @@ export function useSettings() {
 
 export function useUpdateSettings() {
   return useApiMutation((input: SettingsUpdate, csrfToken) => apiRequest<SettingsResponse>("/settings", { method: "PUT", body: input, csrfToken }), { invalidate: () => [keys.settings] });
+}
+
+// Holidays -------------------------------------------------------------------
+
+/** Today's and later days the salon is closed, with their WhatsApp messages. */
+export function useHolidays() {
+  return useQuery({ queryKey: keys.holidays, queryFn: ({ signal }) => apiRequest<HolidaysResponse>("/holidays", { signal }).then(result => result.holidays) });
+}
+
+export function useAddHoliday() {
+  return useApiMutation((input: HolidayCreate, csrfToken) => apiRequest<Holiday>("/holidays", { method: "POST", body: input, csrfToken }), { invalidate: () => [keys.holidays] });
+}
+
+export function useRemoveHoliday() {
+  return useApiMutation(({ date }: { date: string }, csrfToken) => apiRequest<void>(`/holidays/${date}`, { method: "DELETE", csrfToken }), { invalidate: () => [keys.holidays] });
 }
 
 const PAGE_SIZE = 20;

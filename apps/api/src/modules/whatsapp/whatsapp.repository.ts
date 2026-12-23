@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TransactionRollbackError, and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { createDatabase } from "@just4kids/db";
-import { accounts, areas, bookingRevisions, bookings, branches, clientAddresses, clients, employeeExceptionIntervals, employeeScheduleExceptions, employeeTimeBlocks, employees, employeeWorkDays, employeeWorkIntervals, whatsappConversations, whatsappMessages, whatsappReminders, whatsappRequests } from "@just4kids/db/schema";
+import { accounts, areas, bookingRevisions, bookings, branches, clientAddresses, clients, employeeExceptionIntervals, employeeScheduleExceptions, employeeTimeBlocks, employees, employeeWorkDays, employeeWorkIntervals, holidays, whatsappConversations, whatsappMessages, whatsappReminders, whatsappRequests } from "@just4kids/db/schema";
 import type { WhatsAppAddress, WhatsAppFlow, WhatsAppRequestDetails, WhatsAppReservation, WhatsAppStaffAction } from "@just4kids/db/schema";
 import type { WorkInterval } from "@just4kids/contracts";
 import type { Transaction } from "../availability/availability.repository.js";
@@ -250,6 +250,12 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
         const body = [header(seen + 1), first?.body].filter(Boolean).join("\n\n"), turnId = randomUUID();
         await transaction.insert(whatsappMessages).values(staffChatIds.map(chatId => ({ conversationId: request!.conversationId, direction: "outbound" as const, audience: "staff" as const, status: "pending" as const, turnId, body, idempotencyKey: `${OUR_KEY}${randomUUID()}`, chatId, requestNumber: number, createdAt: now })));
       });
+    },
+    /** The salon's holidays among these dates, by date, with their messages. */
+    async holidays(dates: string[]) {
+      if (!dates.length) return {};
+      const rows = await db.select({ date: holidays.date, messageAr: holidays.messageAr, messageEn: holidays.messageEn }).from(holidays).where(inArray(holidays.date, dates));
+      return Object.fromEntries(rows.map(({ date, ...messages }) => [date, messages]));
     },
     /** Each barber's free whole hours on each date, for the lists the client chooses from. */
     async freeHours(barberIds: string[], dates: string[]) {

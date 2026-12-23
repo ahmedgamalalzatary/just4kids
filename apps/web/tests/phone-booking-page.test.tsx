@@ -10,13 +10,14 @@ const id = "11111111-1111-4111-8111-111111111111", addressId = "22222222-2222-42
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => "/bookings/new", useSearchParams: () => new URLSearchParams(`barber=${id}&date=2099-01-05`) }));
 const address = { area: "الفنطاس", block: "1", street: "2", houseNumber: "3", buildingName: null, avenue: null, gate: null, blueNumber: null, floor: null, apartment: null, mapsUrl: null };
-function mount(options: { known?: boolean; failFirst?: boolean; createFails?: boolean; sendFails?: number; deferSend?: () => Promise<Response> } = {}) {
+function mount(options: { known?: boolean; failFirst?: boolean; createFails?: boolean; sendFails?: number; deferSend?: () => Promise<Response>; holiday?: boolean } = {}) {
   const { known = true, failFirst = false, createFails = false, sendFails = 0 } = options;
   let registered = known, posts = 0, sends = 0;
   const client = { id, phone: "+96550000001", enabled: true, createdAt: timestamp, updatedAt: timestamp, lastUsedAddressId: addressId, addresses: [{ ...address, id: addressId, clientId: id, createdAt: timestamp, updatedAt: timestamp }] };
   const saved = bookingResponseSchema.parse({ id, reference: "J4K-TEST", clientId: id, addressId, employeeId: id, date: "2099-01-05", startTime: "13:00", endTime: "14:00", timeZone: "Asia/Kuwait", adultCount: 0, childCount: 1, specialChildCount: 0, notes: null, visitStatus: "booked", visitVersion: 0, createdAt: timestamp, client: { phone: client.phone }, address, employee: { id, displayName: "سالم" } });
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url === "/api/holidays") return new Response(JSON.stringify({ holidays: options.holiday ? [{ date: "2099-01-05", messageAr: "عطلة رأس السنة", messageEn: null }] : [] }));
     if (url === "/api/employees") return new Response(JSON.stringify({ employees: [{ id, displayName: "سالم", phone: "+96550000002", enabled: true, accessUntil: null, photoUpdatedAt: null, createdAt: timestamp, updatedAt: timestamp }] }));
     if (url === `/api/schedules/${id}`) return new Response(JSON.stringify({ employeeId: id, days: [{ dayOfWeek: 1, active: true, intervals: [{ startTime: "09:00", endTime: "15:00" }] }], exceptions: [], blocks: [] }));
     if (url.startsWith("/api/bookings?") || url.startsWith("/api/clients?")) return new Response(JSON.stringify({ bookings: [], clients: [], total: 0, limit: 20, offset: 0 }));
@@ -64,6 +65,21 @@ it("saves and returns to the day list without opening WhatsApp", async () => {
   await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/bookings"));
   expect(open).not.toHaveBeenCalled();
   expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+it("warns that the day is a holiday with its WhatsApp message, and still saves", async () => {
+  const { fetch } = mount({ holiday: true });
+  expect(await screen.findByText(/This day is a holiday/)).toBeInTheDocument();
+  expect(screen.getByText("عطلة رأس السنة")).toBeInTheDocument();
+  await fillForm();
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  await userEvent.click(saveButton());
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/bookings"));
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+it("shows no holiday warning on an ordinary day", async () => {
+  mount();
+  expect(await screen.findByRole("radio", { name: "1:00 PM" })).toBeInTheDocument();
+  expect(screen.queryByText(/This day is a holiday/)).not.toBeInTheDocument();
 });
 it("saves, records the send and opens WhatsApp for the barber", async () => {
   const popup = popupWindow();

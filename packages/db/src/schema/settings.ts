@@ -1,4 +1,4 @@
-import { boolean, datetime, int, mysqlTable, varchar } from "drizzle-orm/mysql-core";
+import { boolean, date, datetime, int, mysqlTable, varchar } from "drizzle-orm/mysql-core";
 import { employees } from "./organization.js";
 
 // System settings admins change in the dashboard: one row, id "main". No row means every setting has its default.
@@ -21,4 +21,13 @@ export const visitLengths = mysqlTable("visit_lengths", {
   minutes: int("minutes").notNull(),
   autoApprove: boolean("auto_approve").notNull().default(false),
   extraMinutes: int("extra_minutes"),
+});
+
+// A day the whole salon is closed: WhatsApp clients who pick it get the message in their language (Arabic when there is no English one),
+// and staff booking it in the dashboard see it as a warning.
+export const holidays = mysqlTable("holidays", {
+  date: date("date", { mode: "string" }).primaryKey(),
+  messageAr: varchar("message_ar", { length: 1000 }).notNull(),
+  messageEn: varchar("message_en", { length: 1000 }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
 });

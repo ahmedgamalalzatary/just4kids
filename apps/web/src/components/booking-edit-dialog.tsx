@@ -22,6 +22,7 @@ import { formatAddress } from "@/lib/address";
 import { specialChildrenProblem, windowProblem } from "@/lib/booking";
 import { isCorrection } from "@/lib/visit-rules";
 import { kuwaitNow } from "@/lib/kuwait-time";
+import { HolidayWarning } from "@/components/holiday";
 import { addressFormSchema } from "@/lib/forms";
 
 const KEEP_ADDRESS = "keep";
@@ -137,6 +138,7 @@ function EditForm({ booking, onDone }: { booking: Booking; onDone: () => void })
           <Field label="From"><Input type="time" dir="ltr" step={correction ? undefined : 1800} value={startTime} onChange={event => setStartTime(event.target.value)} /></Field>
           <Field label="To"><Input type="time" dir="ltr" step={correction ? undefined : 1800} value={endTime} onChange={event => setEndTime(event.target.value)} /></Field>
         </div>
+        {date !== booking.date ? <HolidayWarning date={date} /> : null}
         <div className="grid gap-3 sm:grid-cols-3">
           <Stepper label="Adults" value={adultCount} onChange={setAdultCount} />
           <Stepper label="Children" value={childCount} onChange={setChildren} />
