@@ -677,9 +677,13 @@ function applyChoice(state: WhatsAppFlow, choice: number, context: FlowContext):
       delete next.hospital;
       return toSuggest(next, context);
     }
-    case "confirm":
+    case "confirm": {
       if (choice === 2) return move({ step: "language", language: null }, "language", context);
+      // Checked again on sending: the chat and a website link each have their own flow, so a reservation may have been made since "book".
+      const reservations = context.reservations ?? [];
+      if (reservations.length) return move(freshBooking(state), "menu", context, `${copy[language].alreadyBooked}\n${reservationLines(reservations, language)}`);
       return { state: finished, reply: copy[language].sent, staff: { type: "new_request", details: details(state) } };
+    }
     default:
       return null;
   }

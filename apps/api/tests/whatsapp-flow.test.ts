@@ -916,6 +916,13 @@ describe("WhatsApp flow", () => {
       expect((await advance({ step: "menu", language: "ar" }, "1", two, noAi)).reply).toContain("(بانتظار التأكيد)");
     });
 
+    it("refuses to send a booking when a reservation was made since it began, from the chat or a website link", async () => {
+      const turn = await advance(atConfirm, "1", two, noAi);
+      expect(turn.staff).toBeUndefined();
+      expect(turn.state).toEqual({ step: "menu", language: "en" });
+      expect(turn.reply).toMatch(/^⚠️ You already have an upcoming reservation, so a new one cannot be booked\. You can cancel it from option 4\.\n📅 Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n📅 Thu 5 Nov/);
+    });
+
     it("shows the reservation for option 5 with confirm, change address, cancel, and back", async () => {
       const turn = await advance(menu, "5", one, noAi);
       expect(turn.state).toMatchObject({ step: "verify", reservation: booked });
