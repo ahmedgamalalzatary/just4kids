@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ADDRESS_NOT_PROVIDED, addressCreateSchema } from "@just4kids/contracts";
-import type { BarberGender } from "@just4kids/contracts";
+import type { BarberGender, WebBookingInput, WebBookingOption, WebBookingView } from "@just4kids/contracts";
 import type { WhatsAppAddress, WhatsAppExtra, WhatsAppFlow, WhatsAppFlowStep, WhatsAppHospital, WhatsAppMedia, WhatsAppRequestDetails, WhatsAppReservation, WhatsAppWho } from "@just4kids/db/schema";
 import type { Interpretation } from "./ai.js";
 import { addressText, homeLabels, hospitalLabels, parseLabeledParts } from "./address-input.js";
@@ -37,7 +37,9 @@ export type FlowTravel = { settings: TravelSettings; days: Record<string, Record
 // extraBarberId: the barber of every visit with an extra service (dashboard settings); none, or one no longer in barbers, means any barber.
 // holidays: the days the salon is closed, by date, each with the admin's message (Arabic, and English when set): listed among the days and answered with the message.
 export type FlowHolidays = Record<string, { messageAr: string; messageEn: string | null }>;
-export type FlowContext = { holidays?: FlowHolidays; travel?: FlowTravel; favoriteBarberId?: string | null; extraBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
+// webLink: true when the booking website is on: the first message (the language list before a language is chosen) offers it, with
+// WEB_LINK where the client's own link goes; the service puts the link in before the message is saved.
+export type FlowContext = { webLink?: boolean; holidays?: FlowHolidays; travel?: FlowTravel; favoriteBarberId?: string | null; extraBarberId?: string | null; visit?: VisitLengths; barbers: { id: string; name: string; nameAr?: string | null; gender?: BarberGender | null; photo?: boolean }[]; areas: { id: string; name: string }[]; branches: { id: string; name: string }[]; now: Date; free: Record<string, Record<string, string[]>>; savedAddress?: SavedAddress | null; reservations?: WhatsAppReservation[]; visitToday?: BarberVisit | null };
 export type StaffNotice =
   // automatic: set by the service when the request was auto-approved: the reservation it became.
   | { type: "new_request"; details: WhatsAppRequestDetails; automatic?: { bookingId: string; reference: string } }
@@ -57,6 +59,8 @@ export type Turn = { state: WhatsAppFlow; reply: string; staff?: StaffNotice; im
 // The one message (Arabic only) to a client who started a new booking and stopped answering for UNFINISHED_BOOKING_MS.
 export const UNFINISHED_BOOKING_TEXT = "يمكنكم زيارتنا ف الصالون و يوجد خدمه نسائيه بالصالون";
 export const UNFINISHED_BOOKING_MS = 10 * 60_000;
+// Stands for the client's own booking-website link in the first message, until the service puts the link in.
+export const WEB_LINK = "{{web-link}}";
 // A voice note or a call is stored as this text and only answered with NO_CALLS and the menu: nothing listens to it.
 export const VOICE_NOTE = "[voice note]";
 export const CALL = "[call]";
@@ -389,7 +393,9 @@ export function render(state: WhatsAppFlow, context: FlowContext) {
 function stepText(state: WhatsAppFlow, context: FlowContext, language: Language) {
   const text = copy[language];
   switch (state.step) {
-    case "language": return `معاك يوسف - المساعد الافتراضي 🤖 *الرد الآلي*\n\nSelect your language / اختر اللغة:\n\n${numbered(options(state, context, language))}`;
+    case "language": return !state.language && context.webLink
+      ? `معاك يوسف - المساعد الافتراضي 🤖 *الرد الآلي*\nلو حابب تكمل حجز من الموقع اضغط على اللينك التالى\n${WEB_LINK}\nلو حابب تكمل حجز من الواتساب\nSelect your language / اختار اللغة:\n\n${numbered(options(state, context, language))}`
+      : `معاك يوسف - المساعد الافتراضي 🤖 *الرد الآلي*\n\nSelect your language / اختر اللغة:\n\n${numbered(options(state, context, language))}`;
     case "menu": return `${text.menu}\n\n${numbered(options(state, context, language))}`;
     case "who": return `${text.who}\n\n${numbered(options(state, context, language))}`;
     case "adults": return text.adults;
@@ -895,6 +901,82 @@ async function barberQuestion(state: WhatsAppFlow | null, text: string, context:
   return answer?.barberEta ? stay(asked, context, copy[language].barberAsked, { type: "barber_eta", visit: context.visitToday }) : null;
 }
 
+/**
+ * Older steps that move on by themselves, from the chat or the website; null when the step stands. Older chats chose the barber right
+ * after the day: they choose the start time now, and a barber is suggested after the address. "duration" is the removed how-long
+ * question, still saved for clients who were on it; they choose the start time again. The saved address may be removed since it was asked about.
+ */
+function migrated(state: WhatsAppFlow, context: FlowContext): Turn | null {
+  const step: string = state.step;
+  if ((step === "barber" && !state.address) || step === "duration") return move(state, state.date ? "time" : "date", context);
+  if (step === "time" && !state.date) return move(state, "date", context);
+  if (step === "savedAddress" && !context.savedAddress) return move(state, "visitType", context);
+  return null;
+}
+/** The single-reservation step was removed; a reminder, cancellation or address change whose reservation was cancelled or has started has nothing to answer. */
+const stale = (state: WhatsAppFlow, context: FlowContext) => state.step === "reservation"
+  || ((state.step === "reminder" || state.step === "cancelConfirm" || state.step === "verify" || state.addressChange) && !(context.reservations ?? []).some(item => state.reservation && reservationKey(item) === reservationKey(state.reservation)));
+/** True once a request was sent or the chat ended: the next message opens the language list. */
+export const isFinished = (state: WhatsAppFlow) => state.step === "menu" && state.language === null;
+
+// What the website sends for the client's current step, in place of a chat message (see the contract).
+export type WebInput = WebBookingInput;
+
+/**
+ * One website step, on the chat's own steps and rules with no AI: the same input gives the same reply, state and staff notice as in the chat.
+ * No input, or no language yet, opens the language list, as a first message does.
+ */
+export function applyWeb(state: WhatsAppFlow | null, input: WebInput | null, context: FlowContext): Turn {
+  if (!input || !state || (!state.language && state.step !== "language")) return move({ step: "language", language: null }, "language", context);
+  if ("menu" in input) return move(state.language ? freshBooking(state) : state, state.language ? "menu" : "language", context);
+  const moved = migrated(state, context);
+  if (moved) return moved;
+  if (stale(state, context)) return move(freshBooking(state), "menu", context);
+  const text = copy[state.language ?? "ar"];
+  if ("choice" in input) return (options(state, context, state.language ?? "ar").length ? applyChoice(state, input.choice, context) : null) ?? stay(state, context, text.invalid);
+  if ("count" in input) return state.step === "adults" || state.step === "children" ? applyCount(state, input.count, context) : stay(state, context, text.invalid);
+  if ("area" in input) {
+    if (state.step !== "area") return stay(state, context, text.invalid);
+    const area = context.areas.find(item => item.name.toLowerCase() === input.area.trim().toLowerCase());
+    return area ? toAddress(state, area, context) : stay(state, context, text.areaInvalid);
+  }
+  return state.step === "address" ? applyAddress(state, input.address, input.mapsUrl?.trim() || null, context) : stay(state, context, text.invalid);
+}
+
+/**
+ * One website screen (see the contract): the chat's reply without its numbered list and "choose a number" line, and the list as options.
+ * A finished turn has no language left (the chat restarts), so its screen keeps the language of the step before (before).
+ */
+export function webView(turn: Pick<Turn, "state" | "reply">, context: FlowContext, before?: WhatsAppFlow | null): WebBookingView {
+  const { state } = turn, language = state.language ?? "ar", text = copy[language];
+  if (isFinished(state)) return { step: state.step, language: before?.language ?? null, message: turn.reply.trim(), options: [], finished: true };
+  const list = options(state, context, language);
+  let message = turn.reply || render(state, context);
+  if (list.length) message = message.replace(numbered(list), "").trimEnd();
+  const picks = [copy.en.pick, copy.ar.pick, text.extraPick];
+  for (let found = true; found;) {
+    found = false;
+    for (const pick of picks) if (message.endsWith(pick)) { message = message.slice(0, -pick.length).trimEnd(); found = true; }
+  }
+  const offered = state.offered ?? freshChoices(state, context) ?? [];
+  const times = state.step === "barber" || state.step === "barberTimes" ? offeredTimes(state, context) : [];
+  const suggested = state.step === "suggest" ? offeredBarbers(state, context)[0] : undefined;
+  const choices = list.map((label, index): WebBookingOption => {
+    const option: WebBookingOption = { choice: index + 1, label };
+    const time = times[index];
+    if (label === text.back || (state.step === "extra" && label === text.extraBack)) option.back = true;
+    else if ((state.step === "date" || state.step === "time") && offered[index]) option.value = offered[index];
+    else if (time) { option.barber = { id: time.barber.id, name: barberName(time.barber, language), photo: Boolean(time.barber.photo) }; option.value = time.start; }
+    else if (suggested && index === 0) option.barber = { id: suggested.id, name: barberName(suggested, language), photo: Boolean(suggested.photo) };
+    return option;
+  });
+  return {
+    step: state.step, language: state.language, message: message.replace(/\n{3,}/g, "\n\n").trim(), options: choices, finished: false,
+    ...(state.step === "area" ? { areas: context.areas.map(area => area.name) } : {}),
+    ...(state.step === "address" ? { address: state.visitType === "hospital" ? "hospital" as const : "home" as const } : {}),
+  };
+}
+
 /** One client message: menu input is handled by the code, anything else goes through the AI. */
 export async function advance(state: WhatsAppFlow | null, text: string, context: FlowContext, ask: (state: WhatsAppFlow) => Promise<Interpretation>): Promise<Turn> {
   // A client with no language yet gets the note in both languages and the language list.
@@ -903,17 +985,9 @@ export async function advance(state: WhatsAppFlow | null, text: string, context:
   }
   if (!state?.language && state?.step !== "language") return await barberQuestion(state, text, context, ask) ?? move({ step: "language", language: null }, "language", context);
   if (/^(menu|القائمة|قائمة)$/i.test(text.trim())) return move(state.language ? freshBooking(state) : state, state.language ? "menu" : "language", context);
-  // Older chats chose the barber right after the day: they choose the start time now, and a barber is suggested after the address.
-  // "duration" is the removed how-long question, still saved for clients who were on it; they choose the start time again.
-  const step: string = state.step;
-  if ((step === "barber" && !state.address) || step === "duration") return move(state, state.date ? "time" : "date", context);
-  if (step === "time" && !state.date) return move(state, "date", context);
-  // The saved address was removed since the question was sent.
-  if (step === "savedAddress" && !context.savedAddress) return move(state, "visitType", context);
-  // The single-reservation step was removed; a reminder or cancellation whose reservation was cancelled or has started has nothing to answer.
-  const stale = step === "reservation"
-    || ((step === "reminder" || step === "cancelConfirm" || step === "verify" || state.addressChange) && !(context.reservations ?? []).some(item => state.reservation && reservationKey(item) === reservationKey(state.reservation)));
-  if (stale) return await barberQuestion(state, text, context, ask) ?? move(freshBooking(state), "menu", context);
+  const moved = migrated(state, context);
+  if (moved) return moved;
+  if (stale(state, context)) return await barberQuestion(state, text, context, ask) ?? move(freshBooking(state), "menu", context);
   const handled = direct(state, text, context);
   if (handled) return handled;
   const answer = await ask(state);

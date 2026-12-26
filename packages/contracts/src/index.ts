@@ -13,6 +13,7 @@ export * from "./locations.js";
 export * from "./settings.js";
 export * from "./travel.js";
 export * from "./holidays.js";
+export * from "./web-booking.js";
 
 export const healthResponseSchema = z.object({
   status: z.literal("ok"),

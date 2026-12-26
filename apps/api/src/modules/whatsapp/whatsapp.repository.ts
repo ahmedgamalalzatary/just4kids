@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TransactionRollbackError, and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { createDatabase } from "@just4kids/db";
-import { accounts, areas, bookingRevisions, bookings, branches, clientAddresses, clients, employeeExceptionIntervals, employeeScheduleExceptions, employeeTimeBlocks, employees, employeeWorkDays, employeeWorkIntervals, holidays, whatsappConversations, whatsappMessages, whatsappReminders, whatsappRequests } from "@just4kids/db/schema";
+import { accounts, areas, bookingRevisions, bookings, branches, clientAddresses, clients, employeeExceptionIntervals, employeeScheduleExceptions, employeeTimeBlocks, employees, employeeWorkDays, employeeWorkIntervals, holidays, whatsappConversations, whatsappMessages, whatsappReminders, whatsappRequests, whatsappWebLinks } from "@just4kids/db/schema";
 import type { WhatsAppAddress, WhatsAppFlow, WhatsAppRequestDetails, WhatsAppReservation, WhatsAppStaffAction } from "@just4kids/db/schema";
 import type { WorkInterval } from "@just4kids/contracts";
 import type { Transaction } from "../availability/availability.repository.js";
@@ -10,7 +10,7 @@ import type { Inbound, OwnMessage } from "./openwa.js";
 import type { BarberVisit, Turn } from "./flow.js";
 import { barberEtaMessage, visitCompletedMessage } from "./messages.js";
 import { serializeBooking } from "../bookings/booking.service.js";
-import { unfinishedBooking } from "./flow.js";
+import { isFinished, unfinishedBooking } from "./flow.js";
 import { staffMessage } from "./messages.js";
 import type { DayVisit } from "../travel/travel.service.js";
 import { readTravelSettings } from "../travel/travel.repository.js";
@@ -295,13 +295,18 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
     /**
      * commitTurn inside a transaction the caller owns (a reservation's cancellation), rolling it back when another worker answered first.
      * An automatic cancellation is stored as already approved, and the request it cancels at once is marked cancelled.
+     * A website turn (no inbound message) leaves the chat's own flow alone and sends no photo; its reply goes to the client's
+     * WhatsApp only once the request was sent, the steps before it being shown on the website.
      */
-    async commitTurnIn(transaction: Transaction, conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn, staffChatIds: string[], earlierRequests: number[], now: Date) {
-      const answered = await transaction.update(whatsappMessages).set({ status: "done", completedAt: now })
-        .where(and(eq(whatsappMessages.id, inboundId), eq(whatsappMessages.status, "pending")));
-      // Another worker answered this message first.
-      if (affected(answered) !== 1) transaction.rollback();
-      await transaction.update(whatsappConversations).set({ flow: turn.state, updatedAt: now }).where(eq(whatsappConversations.id, conversation.id));
+    async commitTurnIn(transaction: Transaction, conversation: { id: string; phone: string; chatId: string }, inboundId: number | null, turn: Turn, staffChatIds: string[], earlierRequests: number[], now: Date) {
+      const website = inboundId === null;
+      if (!website) {
+        const answered = await transaction.update(whatsappMessages).set({ status: "done", completedAt: now })
+          .where(and(eq(whatsappMessages.id, inboundId), eq(whatsappMessages.status, "pending")));
+        // Another worker answered this message first.
+        if (affected(answered) !== 1) transaction.rollback();
+        await transaction.update(whatsappConversations).set({ flow: turn.state, updatedAt: now }).where(eq(whatsappConversations.id, conversation.id));
+      }
       const turnId = randomUUID();
       const outbound = { conversationId: conversation.id, direction: "outbound" as const, status: "pending" as const, turnId, createdAt: now };
       if (turn.staff) {
@@ -352,8 +357,39 @@ export function createWhatsAppRepository(connection: ReturnType<typeof createDat
         } else action = turn.staff;
         await transaction.insert(whatsappMessages).values(staffChatIds.map(chatId => ({ ...outbound, audience: "staff" as const, body: staffMessage(notice, conversation.phone, requestNumber, earlierRequests), idempotencyKey: `j4k-${randomUUID()}`, chatId, action, requestNumber })));
       }
-      if (turn.image) await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.image.caption, media: turn.image.media, mediaBarberId: turn.image.barberId ?? null, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
+      if (website && !isFinished(turn.state)) return;
+      if (turn.image && !website) await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.image.caption, media: turn.image.media, mediaBarberId: turn.image.barberId ?? null, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
       await transaction.insert(whatsappMessages).values({ ...outbound, audience: "client", body: turn.reply, idempotencyKey: `j4k-${randomUUID()}`, chatId: conversation.chatId });
+    },
+    /** Saves a new booking-website link of the conversation; only the hash of its key is kept. */
+    async createWebLink(conversationId: string, tokenHash: string, expiresAt: Date, now: Date) {
+      await db.insert(whatsappWebLinks).values({ tokenHash, conversationId, expiresAt, createdAt: now, updatedAt: now });
+    },
+    /** The link's conversation and the website's place in the steps, while the link has not expired. */
+    async webLink(tokenHash: string, now: Date) {
+      const [row] = await db.select({ flow: whatsappWebLinks.flow, updatedAt: whatsappWebLinks.updatedAt, conversation: { id: whatsappConversations.id, phone: whatsappConversations.phone, chatId: whatsappConversations.chatId } })
+        .from(whatsappWebLinks).innerJoin(whatsappConversations, eq(whatsappConversations.id, whatsappWebLinks.conversationId))
+        .where(and(eq(whatsappWebLinks.tokenHash, tokenHash), gt(whatsappWebLinks.expiresAt, now)));
+      return row;
+    },
+    async saveWebFlow(tokenHash: string, flow: WhatsAppFlow, now: Date) {
+      await db.update(whatsappWebLinks).set({ flow, updatedAt: now }).where(eq(whatsappWebLinks.tokenHash, tokenHash));
+    },
+    /** Website links with a new booking started and left for idleMs (up to an hour ago), whose one message was not sent yet. */
+    async unfinishedWebBookings(now: Date, idleMs: number) {
+      const rows = await db.select({ tokenHash: whatsappWebLinks.tokenHash, flow: whatsappWebLinks.flow, updatedAt: whatsappWebLinks.updatedAt, conversationId: whatsappConversations.id, phone: whatsappConversations.phone, chatId: whatsappConversations.chatId })
+        .from(whatsappWebLinks).innerJoin(whatsappConversations, eq(whatsappConversations.id, whatsappWebLinks.conversationId))
+        .where(and(eq(whatsappConversations.aiPaused, false), lte(whatsappWebLinks.updatedAt, new Date(now.getTime() - idleMs)), gt(whatsappWebLinks.updatedAt, new Date(now.getTime() - 60 * 60_000))));
+      return rows.filter(row => unfinishedBooking(row.flow));
+    },
+    /** Queues the unfinished-booking message once for a website booking and marks it, unless the website moved on since it was read. */
+    async queueWebNudge(link: { tokenHash: string; updatedAt: Date; conversationId: string; chatId: string }, text: string, now: Date) {
+      await db.transaction(async transaction => {
+        const marked = await transaction.update(whatsappWebLinks).set({ flow: sql`JSON_SET(${whatsappWebLinks.flow}, '$.nudged', true)`, updatedAt: now })
+          .where(and(eq(whatsappWebLinks.tokenHash, link.tokenHash), eq(whatsappWebLinks.updatedAt, link.updatedAt)));
+        if (affected(marked) !== 1) return;
+        await transaction.insert(whatsappMessages).values({ conversationId: link.conversationId, direction: "outbound", audience: "client", status: "pending", turnId: randomUUID(), body: text, idempotencyKey: `${OUR_KEY}${randomUUID()}`, chatId: link.chatId, createdAt: now });
+      });
     },
     /** Answers a message without changing a client's flow: a staff command's reply, or a client message while staff handle the chat. */
     async answerPlainly(conversation: { id: string; chatId: string }, inboundId: number, reply: string | null, now: Date, audience: "client" | "staff" = "staff") {

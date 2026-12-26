@@ -19,6 +19,7 @@ import { createLocations } from "./modules/locations/index.js";
 import { createSettings } from "./modules/settings/index.js";
 import { createTravel } from "./modules/travel/index.js";
 import { createHolidays } from "./modules/holidays/index.js";
+import { createWebBooking } from "./modules/web-booking/index.js";
 import type { WhatsAppModule } from "./modules/whatsapp/index.js";
 
 export function createApp(options?: { auth: AuthModule; connection?: ReturnType<typeof createDatabase>; env?: ApiEnv; whatsapp?: WhatsAppModule }) {
@@ -49,6 +50,9 @@ export function createApp(options?: { auth: AuthModule; connection?: ReturnType<
       const schedules = createSchedules(options.connection, options.auth);
       app.use("/schedules", schedules.router);
       app.use("/availability", schedules.eligibleRouter);
+    }
+    if (options.whatsapp?.web.enabled) {
+      app.use("/web-booking", createWebBooking(options.whatsapp.web));
     }
   }
 

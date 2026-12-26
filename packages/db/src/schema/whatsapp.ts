@@ -124,6 +124,20 @@ export const whatsappRequests = mysqlTable("whatsapp_requests", {
   foreignKey({ name: "whatsapp_request_conversation_fk", columns: [table.conversationId], foreignColumns: [whatsappConversations.id] }).onDelete("restrict"),
 ]);
 
+// The personal booking-website link sent in the bot's first message: it opens the website for this WhatsApp number until expiresAt.
+// Only the SHA-256 of the link's key is stored. flow is the website's own place in the bot's steps, kept apart from the chat's.
+export const whatsappWebLinks = mysqlTable("whatsapp_web_links", {
+  tokenHash: varchar("token_hash", { length: 64 }).primaryKey(),
+  conversationId: varchar("conversation_id", { length: 36 }).notNull(),
+  flow: json("flow").$type<WhatsAppFlow>(),
+  expiresAt: datetime("expires_at", { mode: "date", fsp: 3 }).notNull(),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull(),
+  updatedAt: datetime("updated_at", { mode: "date", fsp: 3 }).notNull(),
+}, table => [
+  index("whatsapp_web_links_conversation_index").on(table.conversationId),
+  foreignKey({ name: "whatsapp_web_link_conversation_fk", columns: [table.conversationId], foreignColumns: [whatsappConversations.id] }).onDelete("cascade"),
+]);
+
 // One row per reservation whose reservation-day reminder was queued, so it is sent once.
 export const whatsappReminders = mysqlTable("whatsapp_reminders", {
   bookingId: varchar("booking_id", { length: 36 }).primaryKey(),

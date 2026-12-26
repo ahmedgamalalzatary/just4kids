@@ -33,13 +33,15 @@ const barberPhotoReader = (uploadsDir: string) => async (id: string): Promise<Ph
   try { return { data: await readFile(resolve(uploadsDir, "employee-photos", `${id}.jpg`)), mimetype: "image/jpeg", filename: "barber.jpg" }; } catch { return null; }
 };
 
-export function createWhatsApp(connection: ReturnType<typeof createDatabase>, settings: WhatsAppSettings, options: { fetch?: typeof fetch; prompt?: string; now?: () => Date; uploadsDir?: string } = {}) {
+// webBookingUrl: the booking website's address (its links are webBookingUrl/<key>), offered in the first message; none leaves it off.
+export function createWhatsApp(connection: ReturnType<typeof createDatabase>, settings: WhatsAppSettings, options: { fetch?: typeof fetch; prompt?: string; now?: () => Date; uploadsDir?: string; webBookingUrl?: string } = {}) {
   const now = options.now ?? (() => new Date());
   const repository = createWhatsAppRepository(connection);
   const openwa = createOpenWa(settings.openwa, options.fetch);
   const systemSettings = createSettingsRepository(connection);
-  const service = createWhatsAppService(repository, createBookingRepository(connection), createVisitService(connection), openwa, createAi(settings.ai, options.fetch), settings, options.prompt ?? readOwnerPrompt(), readPriceLists(), now, barberPhotoReader(options.uploadsDir ?? "uploads"),
-    () => systemSettings.get());
+  const barberPhoto = barberPhotoReader(options.uploadsDir ?? "uploads");
+  const service = createWhatsAppService(repository, createBookingRepository(connection), createVisitService(connection), openwa, createAi(settings.ai, options.fetch), settings, options.prompt ?? readOwnerPrompt(), readPriceLists(), now, barberPhoto,
+    () => systemSettings.get(), options.webBookingUrl ?? null);
   const running = new Set<Promise<void>>();
   const track = (work: Promise<void>) => {
     const tracked = work.catch((error: unknown) => { console.error("WhatsApp processing failed", error instanceof Error ? error.message : error); }).finally(() => running.delete(tracked));
@@ -88,6 +90,18 @@ export function createWhatsApp(connection: ReturnType<typeof createDatabase>, se
     visitCompleted: {
       queue: (transaction: Transaction, bookingId: string) => service.queueVisitCompleted(transaction, bookingId),
       send(conversationIds: string[]) { for (const id of conversationIds) void track(service.process(id, false)); },
+    },
+    /** The booking website on the chat's flow (see the service); a saved request's messages are sent at once. */
+    web: {
+      enabled: Boolean(options.webBookingUrl),
+      open: service.web.open,
+      context: service.web.context,
+      async save(...args: Parameters<typeof service.web.save>) {
+        const saved = await service.web.save(...args);
+        if (saved.staff) void track(service.process(args[1].id, false));
+        return saved;
+      },
+      photo: barberPhoto,
     },
     /** Processes every conversation whose work is due. */
     drain,

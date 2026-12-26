@@ -351,6 +351,13 @@
       "when": 1798061880537,
       "tag": "0049_holidays",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1798312508388,
+      "tag": "0050_whatsapp_web_links",
+      "breakpoints": true
     }
   ]
 }

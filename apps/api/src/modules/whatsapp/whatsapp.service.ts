@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { TransactionRollbackError } from "drizzle-orm";
 import type { WhatsAppAddressDetails, WhatsAppCancelDetails, WhatsAppMedia, WhatsAppRequestDetails, WhatsAppReservation } from "@just4kids/db/schema";
 import type { WhatsAppSettings } from "../../configs/env.js";
@@ -7,7 +8,7 @@ import type { BookingRepository } from "../bookings/booking.repository.js";
 import type { createVisitService } from "../bookings/visit.service.js";
 import { AiRefusedError } from "./ai.js";
 import type { Ai, ChatMessage } from "./ai.js";
-import { advance, barberName, bookingDays, clientAddressChanged, clientAddressRefused, clientApproved, clientCancelled, clientCancelRefused, clientRejected, extraReservationNote, IDLE_RESET_MS, reminder, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_MS, UNFINISHED_BOOKING_TEXT } from "./flow.js";
+import { advance, barberName, bookingDays, clientAddressChanged, clientAddressRefused, clientApproved, clientCancelled, clientCancelRefused, clientRejected, extraReservationNote, IDLE_RESET_MS, isFinished, reminder, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_MS, UNFINISHED_BOOKING_TEXT, WEB_LINK } from "./flow.js";
 import type { FlowContext, StaffNotice, Turn } from "./flow.js";
 import { addressCreateSchema } from "@just4kids/contracts";
 import type { SettingsResponse } from "@just4kids/contracts";
@@ -30,7 +31,15 @@ const REMINDER_TIME = "08:00";
 const STAFF_REMINDER_MS = 30 * 60_000;
 const STAFF_REMINDERS = 3;
 
-export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>, systemSettings: () => Promise<SettingsResponse>) {
+// A personal booking-website link opens the website for this long after the first message that offered it.
+const WEB_LINK_MS = 24 * 3_600_000;
+/** Only this hash of a link's key is stored. */
+export const webLinkHash = (token: string) => createHash("sha256").update(token).digest("hex");
+// Saves a turn's outcome inside the caller's transaction: from a chat message, or from the website.
+type Save = (transaction: Transaction, turn: Turn) => Promise<void>;
+
+/** webBookingUrl: the booking website's address, its links being webBookingUrl/<key>; null leaves the website off. */
+export function createWhatsAppService(repository: WhatsAppRepository, bookings: BookingRepository, visits: ReturnType<typeof createVisitService>, openwa: OpenWa, ai: Ai, settings: WhatsAppSettings, prompt: string, priceLists: Record<Exclude<WhatsAppMedia, "barber_photo">, Photo>, now: () => Date, barberPhoto: (id: string) => Promise<Photo | null>, systemSettings: () => Promise<SettingsResponse>, webBookingUrl: string | null = null) {
   const staffChatId = (phone: string) => `${phone.slice(1)}@c.us`;
   const staffChatIds = settings.staffPhones.map(staffChatId);
   /** The other staff numbers, told about a decision one of them made. */
@@ -71,27 +80,27 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
    * the reservation or the waiting request is cancelled with the turn, the client is told it is cancelled, and staff get an alert only.
    * False when it was not done (inside the hours, decided meanwhile, or the reservation can no longer be cancelled): staff decide it as before.
    */
-  async function cancelAtOnce(conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn & { staff: Extract<StaffNotice, { type: "cancel" }> }, earlierRequests: number[]) {
+  async function cancelAtOnce(turn: Turn & { staff: Extract<StaffNotice, { type: "cancel" }> }, save: Save): Promise<Turn | null> {
     const { reservation, language } = turn.staff;
     const late = (await systemSettings()).lateCancellationHours;
-    if (late !== null && Date.parse(`${reservation.date}T${reservation.startTime}:00+03:00`) - now().getTime() <= late * 3_600_000) return false;
+    if (late !== null && Date.parse(`${reservation.date}T${reservation.startTime}:00+03:00`) - now().getTime() <= late * 3_600_000) return null;
     let bookingId = reservation.kind === "booking" ? reservation.id : null, waiting: number | null = null;
     if (reservation.kind === "request") {
       const target = await repository.requestForDecision(reservation.number);
       if (target?.request.status === "pending") waiting = reservation.number;
       else if (target?.request.status === "approved" && target.request.bookingId) bookingId = target.request.bookingId;
-      else return false;
+      else return null;
     }
     const automatic: Turn = { ...turn, reply: clientCancelled(language, reservation), staff: { ...turn.staff, automatic: { bookingId, waiting } } };
-    const commit = (transaction: Transaction) => repository.commitTurnIn(transaction, conversation, inboundId, automatic, staffChatIds, earlierRequests, now());
-    if (!bookingId) return repository.inTransaction(commit);
+    const commit = (transaction: Transaction) => save(transaction, automatic);
+    if (!bookingId) return await repository.inTransaction(commit) ? automatic : null;
     const administrator = await repository.administrator();
-    if (!administrator) return false;
+    if (!administrator) return null;
     try {
       await visits.cancelForClient(bookingId, administrator, "Cancelled by the client on WhatsApp", commit);
-      return true;
+      return automatic;
     } catch (error) {
-      if (error instanceof TransactionRollbackError || error instanceof HttpError) return false;
+      if (error instanceof TransactionRollbackError || error instanceof HttpError) return null;
       throw error;
     }
   }
@@ -107,25 +116,56 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
    * the reservation is made with the suggested barber, the client is told it is confirmed, and staff only get an info message.
    * False when it was not done (not auto-approved, the extra hour is busy, or the reservation rules refused it): staff decide it as before.
    */
-  async function approveAtOnce(conversation: { id: string; phone: string; chatId: string }, inboundId: number, turn: Turn & { staff: Extract<StaffNotice, { type: "new_request" }> }, earlierRequests: number[]) {
+  async function approveAtOnce(phone: string, turn: Turn & { staff: Extract<StaffNotice, { type: "new_request" }> }, save: Save): Promise<Turn | null> {
     const { details } = turn.staff;
-    if (!details.barberId || details.extraHourBusy) return false;
-    if (!(await systemSettings()).visitLengths.find(row => row.children === details.children)?.autoApprove) return false;
-    if (await repository.areaNeedsStaff(details.areaId)) return false;
+    if (!details.barberId || details.extraHourBusy) return null;
+    if (!(await systemSettings()).visitLengths.find(row => row.children === details.children)?.autoApprove) return null;
+    if (await repository.areaNeedsStaff(details.areaId)) return null;
     const barber = (await repository.options()).barbers.find(item => item.id === details.barberId);
     const administrator = await repository.administrator();
-    if (!barber || !administrator) return false;
+    if (!barber || !administrator) return null;
     const language = details.language ?? null;
+    let automatic: Turn | null = null;
     try {
-      await bookings.createForPhone(reservationInput(details, barber.id), { phone: conversation.phone, address: { areaId: details.areaId, area: details.area, ...details.address } }, administrator,
-        (transaction, booking) => repository.commitTurnIn(transaction, conversation, inboundId,
-          { ...turn, reply: clientApproved(language, details, barberName(barber, language)), staff: { ...turn.staff, automatic: { bookingId: booking.id, reference: booking.reference } } }, staffChatIds, earlierRequests, now()),
+      await bookings.createForPhone(reservationInput(details, barber.id), { phone, address: { areaId: details.areaId, area: details.area, ...details.address } }, administrator,
+        (transaction, booking) => {
+          automatic = { ...turn, reply: clientApproved(language, details, barberName(barber, language)), staff: { ...turn.staff, automatic: { bookingId: booking.id, reference: booking.reference } } };
+          return save(transaction, automatic);
+        },
         { requireTravelFit: true });
-      return true;
+      return automatic;
     } catch (error) {
-      if (error instanceof TransactionRollbackError || error instanceof HttpError) return false;
+      if (error instanceof TransactionRollbackError || error instanceof HttpError) return null;
       throw error;
     }
+  }
+
+  /** A cancellation or a new request may be done at once (see above); otherwise it is saved for staff to decide. The turn as saved, or null when it was not saved. */
+  async function saveTurn(phone: string, turn: Turn, save: Save): Promise<Turn | null> {
+    const done = turn.staff?.type === "cancel" ? await cancelAtOnce({ ...turn, staff: turn.staff }, save)
+      : turn.staff?.type === "new_request" ? await approveAtOnce(phone, { ...turn, staff: turn.staff }, save) : null;
+    if (done) return done;
+    return await repository.inTransaction(transaction => save(transaction, turn)) ? turn : null;
+  }
+
+  /** What the flow knows for one client, from the chat or the website: barbers, areas, free hours, travel, settings, and the client's own reservations. */
+  async function flowContext(conversation: { id: string; phone: string }, webLink: boolean): Promise<FlowContext> {
+    const [options, system] = await Promise.all([repository.options(), systemSettings()]), today = now();
+    const barberIds = options.barbers.map(barber => barber.id), days = bookingDays(today);
+    const [travelSettings, travelDays, favoriteBarberId, holidays] = await Promise.all([repository.travelSettings(), repository.dayVisits(barberIds, days), repository.favoriteBarber(conversation.phone), repository.holidays(days)]);
+    return {
+      ...options, now: today, webLink, holidays, travel: { settings: travelSettings, days: travelDays }, favoriteBarberId, extraBarberId: system.extraServiceBarberId, visit: { lengths: system.visitLengths, defaultMinutes: system.defaultVisitMinutes, extraMinutes: system.extraServiceMinutes }, free: await repository.freeHours(barberIds, days),
+      savedAddress: savedHomeAddress(await repository.reservationAddresses(conversation.phone), options.areas),
+      reservations: await repository.openReservations(conversation.id, conversation.phone, today),
+      visitToday: await repository.visitToday(conversation.phone, today),
+    };
+  }
+
+  /** A new personal booking-website link for the conversation, valid for WEB_LINK_MS. */
+  async function newWebLink(conversationId: string) {
+    const token = randomBytes(16).toString("base64url"), current = now();
+    await repository.createWebLink(conversationId, webLinkHash(token), new Date(current.getTime() + WEB_LINK_MS), current);
+    return `${webBookingUrl}/${token}`;
   }
 
   /** Cancels what the client asked to cancel: the reservation, or the request staff had not decided yet. */
@@ -296,15 +336,7 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
       }
       await repository.resumeConversation(id, now());
     }
-    const [options, system] = await Promise.all([repository.options(), systemSettings()]), today = now();
-    const barberIds = options.barbers.map(barber => barber.id), days = bookingDays(today);
-    const [travelSettings, travelDays, favoriteBarberId, holidays] = await Promise.all([repository.travelSettings(), repository.dayVisits(barberIds, days), repository.favoriteBarber(conversation.phone), repository.holidays(days)]);
-    const context: FlowContext = {
-      ...options, now: today, holidays, travel: { settings: travelSettings, days: travelDays }, favoriteBarberId, extraBarberId: system.extraServiceBarberId, visit: { lengths: system.visitLengths, defaultMinutes: system.defaultVisitMinutes, extraMinutes: system.extraServiceMinutes }, free: await repository.freeHours(options.barbers.map(barber => barber.id), bookingDays(today)),
-      savedAddress: savedHomeAddress(await repository.reservationAddresses(conversation.phone), options.areas),
-      reservations: await repository.openReservations(id, conversation.phone, today),
-      visitToday: await repository.visitToday(conversation.phone, today),
-    };
+    const context = await flowContext(conversation, webBookingUrl !== null);
     const requests = (await repository.requests(id)).map(request => request.number);
     let flow = conversation.flow;
     let lastAt = await repository.previousInboundAt(id, inbound[0]!.id);
@@ -313,7 +345,7 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
       if (lastAt && message.createdAt.getTime() - lastAt.getTime() > IDLE_RESET_MS && flow?.step !== "reminder") flow = null;
       lastAt = message.createdAt;
       try {
-        const turn = await advance(flow, message.body, context, async state => {
+        let turn = await advance(flow, message.body, context, async state => {
           const history = await repository.history(id, HISTORY_LIMIT);
           const messages: ChatMessage[] = [
             { role: "system", content: `${prompt}\n\n${stepInstructions(state, context)}` },
@@ -321,10 +353,9 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
           ];
           return ai.interpret(messages);
         });
-        // A cancellation or a new request may be done at once; otherwise it goes to staff.
-        const done = turn.staff?.type === "cancel" ? await cancelAtOnce(conversation, message.id, { ...turn, staff: turn.staff }, requests)
-          : turn.staff?.type === "new_request" ? await approveAtOnce(conversation, message.id, { ...turn, staff: turn.staff }, requests) : false;
-        if (!done) await repository.commitTurn(conversation, message.id, turn, staffChatIds, requests, now());
+        // The first message offers the client's own link to the booking website.
+        if (turn.reply.includes(WEB_LINK)) turn = { ...turn, reply: turn.reply.replace(WEB_LINK, await newWebLink(id)) };
+        await saveTurn(conversation.phone, turn, (transaction, saved) => repository.commitTurnIn(transaction, conversation, message.id, saved, staffChatIds, requests, now()));
         flow = turn.state;
       } catch (error) {
         console.error(`WhatsApp AI answer failed for conversation ${id}: ${error instanceof Error ? error.message : "unknown error"}`);
@@ -386,6 +417,38 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
         if (settings.staffPhones.includes(chat.phone)) continue;
         await repository.queueNudge(chat, UNFINISHED_BOOKING_TEXT, current);
       }
+      // A booking started on the website and left gets the same one message on WhatsApp.
+      for (const link of await repository.unfinishedWebBookings(current, UNFINISHED_BOOKING_MS)) {
+        if (settings.staffPhones.includes(link.phone)) continue;
+        await repository.queueWebNudge(link, UNFINISHED_BOOKING_TEXT, current);
+      }
+    },
+    /**
+     * The booking website, on the chat's own flow: the website keeps its own place in the steps (saved with the link), and a
+     * request, cancellation or address change is saved exactly as from the chat. The steps before it are not sent to WhatsApp.
+     */
+    web: {
+      /**
+       * The link's conversation and the website's place in the steps; undefined for an unknown or expired link. The place is null when
+       * the website must start at the language list, as a chat message would: never used, a request sent, or left idle.
+       */
+      async open(token: string) {
+        const link = await repository.webLink(webLinkHash(token), now());
+        if (!link) return undefined;
+        const flow = link.flow && !isFinished(link.flow) && now().getTime() - link.updatedAt.getTime() <= IDLE_RESET_MS ? link.flow : null;
+        return { conversation: link.conversation, flow };
+      },
+      context: (conversation: { id: string; phone: string }) => flowContext(conversation, false),
+      /** Saves the website's place, and the turn's staff notice and final reply like the chat's; the turn as saved (an automatic approval or cancellation has its own reply). */
+      async save(token: string, conversation: { id: string; phone: string; chatId: string }, turn: Turn): Promise<Turn> {
+        let saved = turn;
+        if (turn.staff) {
+          const requests = (await repository.requests(conversation.id)).map(request => request.number);
+          saved = await saveTurn(conversation.phone, turn, (transaction, final) => repository.commitTurnIn(transaction, conversation, null, final, staffChatIds, requests, now())) ?? turn;
+        }
+        await repository.saveWebFlow(webLinkHash(token), saved.state, now());
+        return saved;
+      },
     },
     /**
      * From 8am Kuwait time, queues the reminder of each reservation booked for today, once. A reservation made after 8am on its day,
