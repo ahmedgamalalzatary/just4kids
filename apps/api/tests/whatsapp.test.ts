@@ -208,8 +208,8 @@ describe("WhatsApp webhook", () => {
 });
 
 // Walks a client from the first message to the start-time list of a day (the barber is suggested after the address), using another day when the wanted time is taken.
-// The extra service is asked right after the number of kids, before the day ("7": none).
-async function toTimes(phone: string, wanted?: string, extra = "7") {
+// The extra service is asked right after the number of kids, before the day ("1": none).
+async function toTimes(phone: string, wanted?: string, extra = "1") {
   for (const text of ["مرحبا", "1", "1", "1", "1", extra]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
   for (const dateChoice of ["4", "5", "6", "7"]) {
     await deliver(h.app, payload(phone, dateChoice)); await h.whatsapp.idle();
@@ -225,7 +225,7 @@ async function toTimes(phone: string, wanted?: string, extra = "7") {
 const listOption = (label: string) => new RegExp(`^(\\d+)\\. ${label}$`, "m").exec(h.sent.at(-1)!.text)?.[1];
 const timeOption = listOption;
 // Labeled address details can arrive in any order, with a Maps link in the same message.
-async function toConfirm(phone: string, time = nextWindow(), extra = "7") {
+async function toConfirm(phone: string, time = nextWindow(), extra = "1") {
   await toTimes(phone, time, extra);
   const chosen = timeOption(time);
   if (!chosen) throw new Error(`Time "${time}" was not offered. Last message:\n${h.sent.at(-1)?.text}`);
@@ -466,7 +466,7 @@ describe("staff approval", () => {
     const { phone } = client();
     // The extra service takes the next hour too, so no later test may use it.
     const time = nextWindow(); nextWindow();
-    await toConfirm(phone, time, "1");
+    await toConfirm(phone, time, "2");
     await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
     const number = (await stored(phone)).requests.at(-1)!.number;
     expect(h.sent.find(message => message.chatId === staffChat)!.text).toContain("خدمة إضافية: مانيكير + باديكير");
@@ -482,7 +482,7 @@ describe("staff approval", () => {
     const { phone } = client();
     // One hour for one child plus two extra hours, so no later test may use them.
     const time = nextWindow(); nextWindow(); nextWindow();
-    await toConfirm(phone, time, "1");
+    await toConfirm(phone, time, "2");
     await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();
     const details = (await stored(phone)).requests.at(-1)!.details as WhatsAppRequestDetails;
     expect(Number(details.endTime.slice(0, 2)) - Number(details.startTime.slice(0, 2))).toBe(3);
@@ -494,7 +494,7 @@ describe("staff approval", () => {
     await connection.db.insert(holidays).values({ date, messageAr: "عطلة", messageEn: "Happy holiday! We are closed that day, please choose another one.", createdAt: new Date() });
     try {
       const { phone } = client();
-      for (const text of ["مرحبا", "1", "1", "1", "1", "7"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+      for (const text of ["مرحبا", "1", "1", "1", "1", "1"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
       await deliver(h.app, payload(phone, listOption(label)!)); await h.whatsapp.idle();
       expect(h.sent.at(-1)!.text).toMatch(/^Happy holiday! We are closed that day, please choose another one\.\n\n📅 Preferred date:/);
       expect((await stored(phone)).conversation!.flow).toMatchObject({ step: "date" });
@@ -511,7 +511,7 @@ describe("staff approval", () => {
     try {
       await connection.db.insert(appSettings).values({ id: "main", extraServiceBarberId: onlyId, updatedAt: now });
       const { phone } = client();
-      for (const text of ["مرحبا", "1", "1", "1", "1", "1"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
+      for (const text of ["مرحبا", "1", "1", "1", "1", "2"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
       expect(h.sent.at(-1)!.text).toMatch(/^💅 Sorry, Manicure \+ Pedicure is fully booked for the next 7 days\./);
       // Without the extra service, every barber's days are offered.
       await deliver(h.app, payload(phone, "1")); await h.whatsapp.idle();

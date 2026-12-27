@@ -8,6 +8,8 @@ export const addressHelp = () => `Write the parts to change, separated by commas
 
 const WHO_LABELS: Record<WhatsAppWho, string> = { boy: "ولد", girl: "بنت", baby: "رضيع", special: "ذوو احتياجات خاصة", both: "ولد وبنت", medical: "خدمة حالة مرضية", adults: "كبار", family: "كبار وأطفال" };
 export const hospitalNote = (hospital: WhatsAppHospital) => `المستشفى: جناح ${hospital.wing}، دور ${hospital.floor}، غرفة ${hospital.room}`;
+// The optional 2nd mobile number from the booking website, on the staff message and as a reservation note.
+export const secondPhoneNote = (phone: string) => `رقم الجوال الثاني: ${phone}`;
 
 /** A request's lines; without the visit, the barber, date and time are left out (the client found no barber). */
 function requestLines(details: WhatsAppRequestDetails, visit = true) {
@@ -19,6 +21,7 @@ function requestLines(details: WhatsAppRequestDetails, visit = true) {
     ...(visit ? [`الحلاق: ${details.barberName ?? "أي حلاق (يختار الموظف)"}`, `التاريخ: ${details.date}`, `الوقت: ${details.startTime} - ${details.endTime}`] : []), ...(details.extra ? [extraNote(details.extra)] : []),
     ...(details.extraHourBusy ? ["⚠️ الحلاق غير متاح في ساعة الخدمة الإضافية. تواصل مع العميل وأنشئ الحجز يدوياً من لوحة التحكم."] : []),
     `المنطقة: ${details.area}`, ...(details.hospital ? [`موقع المستشفى: جناح ${details.hospital.wing}، دور ${details.hospital.floor}، غرفة ${details.hospital.room}`] : []), ...(typed ? [`العنوان: ${typed}`] : []), ...(address.mapsUrl ? [`الموقع: ${address.mapsUrl}`] : []),
+    ...(details.secondPhone ? [secondPhoneNote(details.secondPhone)] : []),
   ];
 }
 

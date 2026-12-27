@@ -99,6 +99,7 @@ const copy = {
     hospitalAddress: "📍 Please write the hospital location: wing, floor, and room. You can also add a Google Maps link.",
     hospitalInvalid: "⚠️ Please write the hospital wing, floor, and room.",
     linkInvalid: "⚠️ That is not a Google Maps link. Please send your location from Google Maps.",
+    secondPhoneInvalid: "⚠️ Please write the 2nd mobile number in digits, for example 50000000.", secondPhoneLine: "📱 2nd mobile:",
     confirmHead: "Please confirm your request:", service: "✂️ Hair Cut — Home Service", hospitalService: "✂️ Hair Cut — Hospital Service",
     forLine: (adults: number, children: number) => `👶 Adults: ${adults} · Kids: ${children}`, barberLine: "💈 Barber:", addressLine: "📍 Address:", locationLine: "📍 Location:",
     hospitalLine: "🏥 Hospital location:", hospitalParts: (hospital: WhatsAppHospital) => `Wing ${hospital.wing}, Floor ${hospital.floor}, Room ${hospital.room}`,
@@ -149,6 +150,7 @@ const copy = {
     hospitalAddress: "📍 اكتب موقع المستشفى: الجناح، الدور، والغرفة. يمكنك أيضاً إضافة رابط خرائط Google.",
     hospitalInvalid: "⚠️ اكتب جناح المستشفى والدور والغرفة.",
     linkInvalid: "⚠️ هذا ليس رابط خرائط Google. أرسل موقعك من خرائط Google.",
+    secondPhoneInvalid: "⚠️ اكتب رقم الجوال الثاني بالأرقام، مثال: 50000000.", secondPhoneLine: "📱 رقم الجوال الثاني:",
     confirmHead: "يرجى تأكيد طلبك:", service: "✂️ قص شعر — خدمة منزلية", hospitalService: "✂️ قص شعر — خدمة مستشفى",
     forLine: (adults: number, children: number) => `👶 الكبار: ${adults} · الأطفال: ${children}`, barberLine: "💈 الحلاق:", addressLine: "📍 العنوان:", locationLine: "📍 الموقع:",
     hospitalLine: "🏥 موقع المستشفى:", hospitalParts: (hospital: WhatsAppHospital) => `جناح ${hospital.wing}، دور ${hospital.floor}، غرفة ${hospital.room}`,
@@ -356,7 +358,8 @@ function options(state: WhatsAppFlow, context: FlowContext, language: Language):
   const choices = state.offered ?? freshChoices(state, context) ?? [];
   if (state.step === "date") return [...choices.map(date => dateLabel(date, language)), text.back];
   if (state.step === "time") return [...choices.map(time => hourLabel(time, language)), text.back];
-  if (state.step === "extra") return [...extraValues.map(extra => extraLabel(extra, language)), text.noExtra, text.extraBack];
+  // "Haircut only" comes first, then the extra services.
+  if (state.step === "extra") return [text.noExtra, ...extraValues.map(extra => extraLabel(extra, language)), text.extraBack];
   if (state.step === "extraFull") return [text.withoutExtra, text.teamContact, text.back];
   if (state.step === "visitType") return [text.home, text.hospital, text.back];
   if (state.step === "savedAddress") return [text.savedYes, text.savedNo, text.back];
@@ -379,6 +382,7 @@ function summary(state: WhatsAppFlow, context: FlowContext, language: Language) 
     ...(state.extra ? [`${text.extraLine} ${extraLabel(state.extra, language)}`] : []),
     location,
     ...(address.mapsUrl ? [`${text.locationLine} ${address.mapsUrl}`] : []),
+    ...(state.secondPhone ? [`${text.secondPhoneLine} ${state.secondPhone}`] : []),
     "", text.requestNote, "", numbered(options(state, context, language)),
   ].join("\n");
 }
@@ -477,6 +481,7 @@ function details(state: WhatsAppFlow): WhatsAppRequestDetails {
     barberId: state.barber?.id ?? null, barberName: state.barber?.name ?? null, extra: state.extra ?? null, ...(state.extraHourBusy ? { extraHourBusy: true } : {}),
     visitType: state.visitType ?? "home", ...(state.hospital ? { hospital: state.hospital } : {}),
     date: state.date!, startTime: state.startTime!, endTime: state.endTime!, areaId: state.area!.id, area: state.area!.name, address: state.address!,
+    ...(state.secondPhone ? { secondPhone: state.secondPhone } : {}),
   };
 }
 
@@ -656,7 +661,7 @@ function applyChoice(state: WhatsAppFlow, choice: number, context: FlowContext):
     }
     // Asked before the day, so the days and times offered are those of the barbers this visit can have.
     case "extra": {
-      const next: WhatsAppFlow = { ...state, extra: extraValues[choice - 1] ?? null };
+      const next: WhatsAppFlow = { ...state, extra: choice === 1 ? null : extraValues[choice - 2] ?? null };
       delete next.extraHourBusy;
       return toDates(next, context);
     }
@@ -944,7 +949,20 @@ export function applyWeb(state: WhatsAppFlow | null, input: WebInput | null, con
     const area = context.areas.find(item => item.name.toLowerCase() === input.area.trim().toLowerCase());
     return area ? toAddress(state, area, context) : stay(state, context, text.areaInvalid);
   }
-  return state.step === "address" ? applyAddress(state, input.address, input.mapsUrl?.trim() || null, context) : stay(state, context, text.invalid);
+  if (state.step !== "address") return stay(state, context, text.invalid);
+  // The optional 2nd mobile number of a booking; an address change has none. Left empty, it is removed.
+  if (state.addressChange) return applyAddress(state, input.address, input.mapsUrl?.trim() || null, context);
+  const written = input.secondPhone?.trim() ? secondPhoneFrom(input.secondPhone) : undefined;
+  if (written === null) return stay(state, context, text.secondPhoneInvalid);
+  const next: WhatsAppFlow = { ...state, ...(written ? { secondPhone: written } : {}) };
+  if (!written) delete next.secondPhone;
+  return applyAddress(next, input.address, input.mapsUrl?.trim() || null, context);
+}
+
+/** A mobile number written with spaces, dashes or brackets, in Western or Arabic digits: 7 to 15 digits with an optional +; null otherwise. */
+function secondPhoneFrom(raw: string): string | null {
+  const phone = raw.replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[\s\-().]/g, "");
+  return /^\+?\d{7,15}$/.test(phone) ? phone : null;
 }
 
 /**
@@ -977,7 +995,7 @@ export function webView(turn: Pick<Turn, "state" | "reply">, context: FlowContex
   return {
     step: state.step, language: state.language, message: message.replace(/\n{3,}/g, "\n\n").trim(), options: choices, finished: false,
     ...(state.step === "area" ? { areas: context.areas.map(area => area.name) } : {}),
-    ...(state.step === "address" ? { address: state.visitType === "hospital" ? "hospital" as const : "home" as const } : {}),
+    ...(state.step === "address" ? { address: state.visitType === "hospital" ? "hospital" as const : "home" as const, ...(state.addressChange ? {} : { secondPhone: true as const }) } : {}),
   };
 }
 

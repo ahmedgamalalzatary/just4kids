@@ -40,8 +40,8 @@ describe("Website booking on the WhatsApp flow", () => {
   });
 
   it("books exactly what the chat books for the same choices", async () => {
-    const byChat = await chat(context, "hi", "1", "1", "1", "2", "7", "1", "1", "1", "Hawally", "block 3 street 5 house 12", "1", "1");
-    const byWeb = web(context, { choice: 1 }, { choice: 1 }, { choice: 1 }, { count: 2 }, { choice: 7 }, { choice: 1 }, { choice: 1 }, { choice: 1 }, { area: "Hawally" }, { address, mapsUrl: null }, { choice: 1 }, { choice: 1 });
+    const byChat = await chat(context, "hi", "1", "1", "1", "2", "1", "1", "1", "1", "Hawally", "block 3 street 5 house 12", "1", "1");
+    const byWeb = web(context, { choice: 1 }, { choice: 1 }, { choice: 1 }, { count: 2 }, { choice: 1 }, { choice: 1 }, { choice: 1 }, { choice: 1 }, { area: "Hawally" }, { address, mapsUrl: null }, { choice: 1 }, { choice: 1 });
     expect(byChat.staff?.type).toBe("new_request");
     expect(byWeb.staff).toEqual(byChat.staff);
     expect(byWeb.reply).toBe(byChat.reply);
@@ -49,7 +49,7 @@ describe("Website booking on the WhatsApp flow", () => {
   });
 
   it("shows the bot's text without the numbered list, and each option with its number and value", () => {
-    const days = applyWeb({ step: "extra", language: "en", who: "boy", children: 1 }, { choice: 7 }, context);
+    const days = applyWeb({ step: "extra", language: "en", who: "boy", children: 1 }, { choice: 1 }, context);
     const view = webView(days, context);
     expect(view.message).toBe("📅 Preferred date:");
     expect(view.options).toEqual([
@@ -82,6 +82,42 @@ describe("Website booking on the WhatsApp flow", () => {
     const atAddress: WhatsAppFlow = { step: "address", language: "en", who: "boy", children: 1, date: "2026-10-30", startTime: "16:00", endTime: "17:00", extra: null, visitType: "home", area: context.areas[0]! };
     expect(applyWeb(atAddress, { address: { block: "3" }, mapsUrl: null }, context).reply).toBe("📍 Please send the missing address details: street, house or building.");
     expect(applyWeb(atAddress, { address, mapsUrl: "https://example.com/x" }, context).reply).toContain("⚠️ That is not a Google Maps link.");
+  });
+
+  describe("the optional 2nd mobile number", () => {
+    const atAddress: WhatsAppFlow = { step: "address", language: "en", who: "boy", children: 1, date: "2026-10-30", startTime: "16:00", endTime: "17:00", extra: null, visitType: "home", area: context.areas[0]! };
+    const toSent = (turn: Turn) => applyWeb(applyWeb(turn.state, { choice: 1 }, context).state, { choice: 1 }, context);
+
+    it("asks for it on the home and hospital forms of a booking, not on an address change", () => {
+      expect(webView({ state: atAddress, reply: "" }, context)).toMatchObject({ address: "home", secondPhone: true });
+      expect(webView({ state: { ...atAddress, visitType: "hospital" }, reply: "" }, context)).toMatchObject({ address: "hospital", secondPhone: true });
+      expect(webView({ state: { ...atAddress, addressChange: true }, reply: "" }, context).secondPhone).toBeUndefined();
+    });
+
+    it("keeps it with the booking, shows it on the summary, and sends it to staff", () => {
+      const suggested = applyWeb(atAddress, { address, mapsUrl: null, secondPhone: " +965 9999-8888 " }, context);
+      expect(suggested.state).toMatchObject({ step: "suggest", secondPhone: "+96599998888" });
+      const confirm = applyWeb(suggested.state, { choice: 1 }, context);
+      expect(confirm.reply).toContain("📱 2nd mobile: +96599998888");
+      expect(applyWeb(confirm.state, { choice: 1 }, context).staff).toMatchObject({ type: "new_request", details: { secondPhone: "+96599998888" } });
+      const hospital = applyWeb({ ...atAddress, visitType: "hospital" }, { address: { wing: "A", floor: "2", room: "12" }, mapsUrl: null, secondPhone: "٥٠٠٠٠٠٠٠" }, context);
+      expect(toSent(hospital).staff).toMatchObject({ details: { visitType: "hospital", secondPhone: "50000000" } });
+    });
+
+    it("leaves it out when empty, or when the client clears it", () => {
+      const none = applyWeb(atAddress, { address, mapsUrl: null, secondPhone: "  " }, context);
+      expect(none.state.secondPhone).toBeUndefined();
+      expect(toSent(none).staff).not.toHaveProperty("details.secondPhone");
+      const cleared = applyWeb({ ...atAddress, secondPhone: "50000000" }, { address, mapsUrl: null }, context);
+      expect(cleared.state.secondPhone).toBeUndefined();
+    });
+
+    it("refuses a number that is not 7 to 15 digits, at the address step", () => {
+      const wrong = applyWeb(atAddress, { address, mapsUrl: null, secondPhone: "call me" }, context);
+      expect(wrong.state.step).toBe("address");
+      expect(wrong.reply).toMatch(/^⚠️ Please write the 2nd mobile number in digits, for example 50000000\./);
+      expect(applyWeb({ ...atAddress, language: "ar" }, { address, mapsUrl: null, secondPhone: "12" }, context).reply).toMatch(/^⚠️ اكتب رقم الجوال الثاني بالأرقام، مثال: 50000000\./);
+    });
   });
 
   it("cancels and changes the address of a reservation exactly as the chat does", async () => {

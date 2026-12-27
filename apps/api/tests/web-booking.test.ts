@@ -79,10 +79,10 @@ async function answer(token: string, ...inputs: WebBookingInput[]) {
 const choice = (screen: WebBookingView, label: string) => ({ choice: screen.options.find(option => option.label === label)!.choice });
 const address = { block: "3", street: "5", houseNumber: "12" };
 /** From the language list to the summary to confirm: one boy, no extra service, tomorrow's first start time, at home in the test area. */
-async function toSummary(token: string) {
-  const days = await answer(token, { choice: 1 }, { choice: 1 }, { choice: 1 }, { count: 1 }, { choice: 7 });
+async function toSummary(token: string, secondPhone?: string) {
+  const days = await answer(token, { choice: 1 }, { choice: 1 }, { choice: 1 }, { count: 1 }, { choice: 1 });
   const times = await answer(token, { choice: days.options.find(option => option.value && option.choice === 2)?.choice ?? 1 });
-  const suggest = await answer(token, { choice: times.options[0]!.choice }, { choice: 1 }, { area: areaName }, { address, mapsUrl: null });
+  const suggest = await answer(token, { choice: times.options[0]!.choice }, { choice: 1 }, { area: areaName }, { address, mapsUrl: null, ...(secondPhone ? { secondPhone } : {}) });
   expect(suggest.step).toBe("suggest");
   return answer(token, { choice: 1 });
 }
@@ -166,8 +166,9 @@ describe("Booking website", () => {
 
   it("sends a booking request to staff exactly as the chat does, and only the final reply to the client's WhatsApp", async () => {
     const { phone, chatId, token } = await linked();
-    const summary = await toSummary(token);
+    const summary = await toSummary(token, "50000000");
     expect(summary.step).toBe("confirm");
+    expect(summary.message).toContain("📱 2nd mobile: 50000000");
     expect(summary.message).toMatch(/^Please confirm your request:/);
     expect(summary.options.map(option => option.label)).toEqual(["Confirm ✅", "Start over ❌", "Back to the previous step"]);
     // The steps so far stay on the website: the client's WhatsApp has only the first message.
@@ -176,9 +177,11 @@ describe("Booking website", () => {
     expect(done).toMatchObject({ finished: true, language: "en", options: [], message: "✅ Your request was sent to our team. They will contact you to confirm." });
     const { conversation, requests } = await stored(phone);
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ status: "pending", details: { children: 1, area: areaName, address: { block: "3", street: "5", houseNumber: "12" }, language: "en" } });
+    expect(requests[0]).toMatchObject({ status: "pending", details: { children: 1, area: areaName, address: { block: "3", street: "5", houseNumber: "12" }, language: "en", secondPhone: "50000000" } });
     expect(h.sent.filter(item => item.chatId === chatId).map(item => item.text)).toEqual([expect.stringContaining("معاك يوسف"), "✅ Your request was sent to our team. They will contact you to confirm."]);
-    expect(h.sent.filter(item => item.chatId === `${staff.slice(1)}@c.us`).at(-1)!.text).toContain(`#${requests[0]!.number}`);
+    const toStaff = h.sent.filter(item => item.chatId === `${staff.slice(1)}@c.us`).at(-1)!.text;
+    expect(toStaff).toContain(`#${requests[0]!.number}`);
+    expect(toStaff).toContain("رقم الجوال الثاني: 50000000");
     // The chat keeps its own place.
     expect(conversation.flow).toMatchObject({ step: "language", language: null });
     // A finished website starts again at the language list.
@@ -189,10 +192,12 @@ describe("Booking website", () => {
     await connection.db.update(visitLengths).set({ autoApprove: true }).where(eq(visitLengths.children, 1));
     try {
       const { phone, chatId, token } = await linked();
-      const done = await answer(token, choice(await toSummary(token), "Confirm ✅"));
+      const done = await answer(token, choice(await toSummary(token, "+96550000000"), "Confirm ✅"));
       expect(done.message).toMatch(/^✅ Your reservation is confirmed\./);
       const [booking] = await connection.db.select().from(bookings).innerJoin(clients, eq(clients.id, bookings.clientId)).where(eq(clients.phone, phone));
       expect(booking!.bookings.visitStatus).toBe("booked");
+      // The 2nd mobile number is a note on the reservation, as the hospital location is.
+      expect(booking!.bookings.notes).toBe("رقم الجوال الثاني: +96550000000");
 
       // Back to the start; a new booking is refused while one is upcoming, with the chat's message.
       expect((await view(token)).step).toBe("language");

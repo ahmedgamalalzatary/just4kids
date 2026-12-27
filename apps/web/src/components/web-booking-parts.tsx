@@ -115,17 +115,24 @@ const HOSPITAL_FIELDS = ["wing", "floor", "room"] as const;
 
 /**
  * The address the bot asks for, as a form: block, street, and house or building (the rest optional), or the hospital's wing, floor
- * and room; a Google Maps link is optional. The bot checks it and asks for anything missing.
+ * and room; a Google Maps link is optional. The bot checks it and asks for anything missing. A booking's form (secondPhone) also
+ * has the optional 2nd mobile number, sent as null when left empty; an address change has none.
  */
-export function AddressForm({ language, kind, onSubmit }: { language: WebLanguage; kind: "home" | "hospital"; onSubmit: (address: Record<string, string | null>, mapsUrl: string | null) => void }) {
+export function AddressForm({ language, kind, secondPhone: askPhone = false, onSubmit }: {
+  language: WebLanguage; kind: "home" | "hospital"; secondPhone?: boolean;
+  onSubmit: (address: Record<string, string | null>, mapsUrl: string | null, secondPhone?: string | null) => void;
+}) {
   const text = webBookingText[language];
   const fields = kind === "hospital" ? HOSPITAL_FIELDS : HOME_FIELDS;
   const labels: Record<string, string> = kind === "hospital" ? text.hospital : text.home;
   const [values, setValues] = useState<Record<string, string>>({});
   const [mapsUrl, setMapsUrl] = useState("");
+  const [phone, setPhone] = useState("");
   function submit(event: FormEvent) {
     event.preventDefault();
-    onSubmit(Object.fromEntries(fields.map(field => [field, values[field]?.trim() || null])), mapsUrl.trim() || null);
+    const address = Object.fromEntries(fields.map(field => [field, values[field]?.trim() || null]));
+    if (askPhone) onSubmit(address, mapsUrl.trim() || null, phone.trim() || null);
+    else onSubmit(address, mapsUrl.trim() || null);
   }
   const optional = (field: string) => kind === "home" && !HOME_REQUIRED.has(field) && field !== "houseNumber" && field !== "buildingName";
   return (
@@ -143,6 +150,12 @@ export function AddressForm({ language, kind, onSubmit }: { language: WebLanguag
         <Label htmlFor="address-maps">{text.mapsUrl} <span className="font-normal text-muted-foreground">({text.optional})</span></Label>
         <Input id="address-maps" type="url" dir="ltr" inputMode="url" value={mapsUrl} onChange={event => setMapsUrl(event.target.value)} maxLength={500} placeholder="https://maps.app.goo.gl/…" />
       </div>
+      {askPhone && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="address-second-phone">{text.secondPhone} <span className="font-normal text-muted-foreground">({text.optional})</span></Label>
+          <Input id="address-second-phone" type="tel" dir="ltr" inputMode="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} maxLength={40} placeholder="50000000" />
+        </div>
+      )}
       <Button type="submit" size="lg"><Check className="size-5" /> {text.next}</Button>
     </form>
   );

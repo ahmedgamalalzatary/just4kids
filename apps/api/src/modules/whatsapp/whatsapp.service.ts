@@ -12,7 +12,7 @@ import { advance, barberName, bookingDays, clientAddressChanged, clientAddressRe
 import type { FlowContext, StaffNotice, Turn } from "./flow.js";
 import { addressCreateSchema } from "@just4kids/contracts";
 import type { SettingsResponse } from "@just4kids/contracts";
-import { addressHelp, aiFailureMessage, hospitalNote, parseStaffAddress, parseStaffCommand, staffHelp, staffMessage } from "./messages.js";
+import { addressHelp, aiFailureMessage, hospitalNote, parseStaffAddress, parseStaffCommand, secondPhoneNote, staffHelp, staffMessage } from "./messages.js";
 import type { OpenWa, Photo } from "./openwa.js";
 import type { WhatsAppRepository } from "./whatsapp.repository.js";
 
@@ -105,9 +105,9 @@ export function createWhatsAppService(repository: WhatsAppRepository, bookings: 
     }
   }
 
-  /** The reservation a request becomes with this barber: its window, counts, and the extra service and hospital location as notes. */
+  /** The reservation a request becomes with this barber: its window, counts, and the extra service, hospital location and 2nd mobile number as notes. */
   function reservationInput(details: WhatsAppRequestDetails, barberId: string) {
-    const notes = [details.extra ? extraReservationNote(details.extra) : null, details.hospital ? hospitalNote(details.hospital) : null].filter(Boolean).join("\n") || undefined;
+    const notes = [details.extra ? extraReservationNote(details.extra) : null, details.hospital ? hospitalNote(details.hospital) : null, details.secondPhone ? secondPhoneNote(details.secondPhone) : null].filter(Boolean).join("\n") || undefined;
     return { employeeId: barberId, date: details.date, startTime: details.startTime, endTime: details.endTime, adultCount: details.adults, childCount: details.children, specialChildCount: details.specialChildren, ...(notes ? { notes } : {}) };
   }
 

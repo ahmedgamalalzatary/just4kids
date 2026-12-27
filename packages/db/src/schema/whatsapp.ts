@@ -29,6 +29,8 @@ export type WhatsAppRequestDetails = {
   hospital?: WhatsAppHospital | null;
   // An extra service adds an hour; true when the barber was not free in that hour, so staff arrange the visit by hand.
   extraHourBusy?: boolean;
+  // Another mobile number to reach the client, from the booking website's optional field; the reservation keeps it as a note.
+  secondPhone?: string;
 };
 // An upcoming visit of the client: a reservation in the dashboard, or a WhatsApp request staff have not decided yet.
 export type WhatsAppReservation = { date: string; startTime: string; endTime: string; barber: { name: string; nameAr?: string | null } | null }
@@ -87,6 +89,8 @@ export type WhatsAppFlow = {
   // How many times no barber could come at the date and time chosen ("date HH:MM" each), kept across restarts of the booking
   // until the chat goes idle; staff are told once, on the second.
   noBarberTries?: number; noBarberTried?: string[];
+  // The optional 2nd mobile number written on the website's address form (digits, with an optional +).
+  secondPhone?: string;
 };
 
 export const whatsappConversations = mysqlTable("whatsapp_conversations", {

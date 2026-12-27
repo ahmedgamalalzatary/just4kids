@@ -49,7 +49,7 @@ it("leaves the price list and salon service to WhatsApp, and shows the way back 
   expect(screen.queryByRole("button", { name: "Home service price list" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Salon service" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Cancel a reservation" })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Back to the previous step" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(posted).toEqual([{ choice: 6 }]);
 });
 
@@ -77,6 +77,19 @@ it("sends the written address with the optional Google Maps link", async () => {
   await userEvent.type(screen.getByLabelText(/^Google Maps link/), "https://maps.app.goo.gl/x");
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(posted).toEqual([{ address: { block: "3", street: "5", houseNumber: "12", buildingName: null, avenue: null, floor: null, apartment: null, gate: null, blueNumber: null }, mapsUrl: "https://maps.app.goo.gl/x" }]);
+  // An address change has no 2nd mobile number.
+  expect(screen.queryByLabelText(/^2nd mobile number/)).not.toBeInTheDocument();
+});
+
+it("asks a booking for an optional 2nd mobile number, on the hospital form too", async () => {
+  const posted = mount({ step: "address", language: "en", message: "📍 Please write the hospital location", options: [], finished: false, address: "hospital", secondPhone: true }, menu);
+  await userEvent.type(await screen.findByLabelText("Wing"), "A");
+  await userEvent.type(screen.getByLabelText("Floor"), "2");
+  await userEvent.type(screen.getByLabelText("Room"), "12");
+  expect(screen.getByLabelText(/^2nd mobile number/)).not.toBeRequired();
+  await userEvent.type(screen.getByLabelText(/^2nd mobile number/), "50000000");
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(posted).toEqual([{ address: { wing: "A", floor: "2", room: "12" }, mapsUrl: null, secondPhone: "50000000" }]);
 });
 
 it("keeps what was typed when the bot asks again for a missing address part", async () => {

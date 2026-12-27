@@ -82,11 +82,11 @@ function Step({ view, token, busy, onAnswer, onRestart }: StepProps) {
   const choose = (option: WebBookingOption) => onAnswer({ choice: option.choice });
   return (
     <fieldset disabled={busy} aria-busy={busy} className="grid gap-5 animate-in fade-in disabled:opacity-70">
-      {back && <Button variant="ghost" size="icon" className="-ms-2" aria-label={back.label} onClick={() => choose(back)}><ArrowLeft className="size-5 rtl:rotate-180" /></Button>}
+      {back && <Button variant="ghost" className="-ms-3 justify-self-start" onClick={() => choose(back)}><ArrowLeft className="size-5 rtl:rotate-180" /> {text.back}</Button>}
       <BotText text={view.message} className={view.step === "language" ? "text-center text-lg" : "text-lg"} />
       {view.step === "adults" || view.step === "children" ? <CountPicker language={language} onSubmit={count => onAnswer({ count })} />
         : view.step === "area" ? <AreaSearch language={language} areas={view.areas ?? []} onPick={area => onAnswer({ area })} />
-        : view.step === "address" ? <AddressForm language={language} kind={view.address ?? "home"} onSubmit={(address, mapsUrl) => onAnswer({ address, mapsUrl })} />
+        : view.step === "address" ? <AddressForm language={language} kind={view.address ?? "home"} secondPhone={view.secondPhone ?? false} onSubmit={(address, mapsUrl, secondPhone) => onAnswer({ address, mapsUrl, ...(secondPhone === undefined ? {} : { secondPhone }) })} />
         : <Options step={view.step} options={options} token={token} language={language} onChoose={choose} />}
     </fieldset>
   );
