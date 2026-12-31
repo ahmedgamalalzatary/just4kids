@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WhatsAppFlow, WhatsAppReservation } from "@just4kids/db/schema";
-import { advance, CALL, NOT_PROVIDED, reminder, render, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_TEXT, unfinishedBooking, VOICE_NOTE } from "../src/modules/whatsapp/flow.js";
+import { advance, CALL, clientApproved, clientCancelled, NOT_PROVIDED, reminder, render, savedHomeAddress, stepInstructions, UNFINISHED_BOOKING_TEXT, unfinishedBooking, VOICE_NOTE } from "../src/modules/whatsapp/flow.js";
 import type { FlowContext } from "../src/modules/whatsapp/flow.js";
 import type { TravelSettings } from "../src/modules/travel/travel.service.js";
 
@@ -877,7 +877,7 @@ describe("WhatsApp flow", () => {
     it("cancels the only reservation with option 4: asks to be sure, then sends the cancellation to staff", async () => {
       const turn = await advance(menu, "4", one, noAi);
       expect(turn.state).toMatchObject({ step: "cancelConfirm", reservation: booked });
-      expect(turn.reply).toBe("❓ Are you sure you want to cancel this reservation?\n📅 Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n\n1. Yes, cancel it\n2. No, keep it\n\nPlease choose the right number.");
+      expect(turn.reply).toBe("❓ Are you sure you want to cancel this reservation?\n📅 Sun 1 Nov · 9 am · 💈 Lenny\n\n1. Yes, cancel it\n2. No, keep it\n\nPlease choose the right number.");
       const sent = await advance(turn.state, "1", one, noAi);
       expect(sent.staff).toEqual({ type: "cancel", reservation: booked, language: "en" });
       expect(sent.reply).toBe("✅ Your cancellation request was sent to our team. We will tell you once it is cancelled.");
@@ -893,7 +893,7 @@ describe("WhatsApp flow", () => {
 
     it("lists several reservations to cancel, marks one still waiting, and asks to be sure of the chosen one", async () => {
       const list = await advance(menu, "4", two, noAi);
-      expect(list.reply).toBe("📋 Which reservation?\n\n1. Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n2. Thu 5 Nov · 11:00 - 12:00 · 💈 Lenny (waiting for confirmation)\n3. Back to the previous step\n\nPlease choose the right number.");
+      expect(list.reply).toBe("📋 Which reservation?\n\n1. Sun 1 Nov · 9 am · 💈 Lenny\n2. Thu 5 Nov · 11 am · 💈 Lenny (waiting for confirmation)\n3. Back to the previous step\n\nPlease choose the right number.");
       const chosen = await advance(list.state, "2", two, noAi);
       expect(chosen.state).toMatchObject({ step: "cancelConfirm", reservation: waiting });
       expect((await advance(chosen.state, "1", two, noAi)).staff).toEqual({ type: "cancel", reservation: waiting, language: "en" });
@@ -912,7 +912,7 @@ describe("WhatsApp flow", () => {
     it("refuses a new booking while one is upcoming, shows it, and points to cancelling", async () => {
       const turn = await advance(menu, "1", one, noAi);
       expect(turn.state).toEqual({ step: "menu", language: "en" });
-      expect(turn.reply).toMatch(/^⚠️ You already have an upcoming reservation, so a new one cannot be booked\. You can cancel it from option 4\.\n📅 Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n\n✂️ \*J4Kids Salon\*/);
+      expect(turn.reply).toMatch(/^⚠️ You already have an upcoming reservation, so a new one cannot be booked\. You can cancel it from option 4\.\n📅 Sun 1 Nov · 9 am · 💈 Lenny\n\n✂️ \*J4Kids Salon\*/);
       expect((await advance({ step: "menu", language: "ar" }, "1", two, noAi)).reply).toContain("(بانتظار التأكيد)");
     });
 
@@ -920,20 +920,20 @@ describe("WhatsApp flow", () => {
       const turn = await advance(atConfirm, "1", two, noAi);
       expect(turn.staff).toBeUndefined();
       expect(turn.state).toEqual({ step: "menu", language: "en" });
-      expect(turn.reply).toMatch(/^⚠️ You already have an upcoming reservation, so a new one cannot be booked\. You can cancel it from option 4\.\n📅 Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n📅 Thu 5 Nov/);
+      expect(turn.reply).toMatch(/^⚠️ You already have an upcoming reservation, so a new one cannot be booked\. You can cancel it from option 4\.\n📅 Sun 1 Nov · 9 am · 💈 Lenny\n📅 Thu 5 Nov/);
     });
 
     it("shows the reservation for option 5 with confirm, change address, cancel, and back", async () => {
       const turn = await advance(menu, "5", one, noAi);
       expect(turn.state).toMatchObject({ step: "verify", reservation: booked });
-      expect(turn.reply).toBe("📋 Your reservation:\n📅 Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n\n1. Confirm ✅\n2. Change address\n3. Cancel the reservation ❌\n4. Back to the previous step\n\nPlease choose the right number.");
-      expect((await advance({ step: "menu", language: "ar" }, "5", one, noAi)).reply).toBe("📋 حجزك:\n📅 الأحد، ١ نوفمبر · 09:00 - 10:00 · 💈 ليني\n\n1. تأكيد ✅\n2. تغيير العنوان\n3. إلغاء الحجز ❌\n4. الرجوع للخطوة السابقة\n\nبرجاء اختيار الرقم المناسب");
+      expect(turn.reply).toBe("📋 Your reservation:\n📅 Sun 1 Nov · 9 am · 💈 Lenny\n\n1. Confirm ✅\n2. Change address\n3. Cancel the reservation ❌\n4. Back to the previous step\n\nPlease choose the right number.");
+      expect((await advance({ step: "menu", language: "ar" }, "5", one, noAi)).reply).toBe("📋 حجزك:\n📅 الأحد، ١ نوفمبر · 9 صباحاً · 💈 ليني\n\n1. تأكيد ✅\n2. تغيير العنوان\n3. إلغاء الحجز ❌\n4. الرجوع للخطوة السابقة\n\nبرجاء اختيار الرقم المناسب");
       expect((await advance(turn.state, "4", one, noAi)).state).toEqual({ step: "menu", language: "en" });
     });
 
     it("lists several reservations for option 5 and shows the chosen one", async () => {
       const list = await advance(menu, "5", two, noAi);
-      expect(list.reply).toContain("📋 Which reservation?\n\n1. Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n2. Thu 5 Nov · 11:00 - 12:00 · 💈 Lenny (waiting for confirmation)\n3. Back to the previous step");
+      expect(list.reply).toContain("📋 Which reservation?\n\n1. Sun 1 Nov · 9 am · 💈 Lenny\n2. Thu 5 Nov · 11 am · 💈 Lenny (waiting for confirmation)\n3. Back to the previous step");
       expect((await advance(list.state, "2", two, noAi)).state).toMatchObject({ step: "verify", reservation: waiting });
       expect((await advance(list.state, "3", two, noAi)).state).toEqual({ step: "menu", language: "en" });
     });
@@ -958,7 +958,7 @@ describe("WhatsApp flow", () => {
       const shown = await advance(written.state, "block 7 street 9 house 1 https://maps.app.goo.gl/new", one, noAi);
       expect(shown.state.step).toBe("addressConfirm");
       expect(shown.staff).toBeUndefined();
-      expect(shown.reply).toBe("Please confirm the new address for this reservation:\n\n📅 Sun 1 Nov · 09:00 - 10:00 · 💈 Lenny\n📍 New address: Hawally, Block 7, Street 9, House 1\n📍 Location: https://maps.app.goo.gl/new\n\n1. Confirm ✅\n2. Back to the previous step\n\nPlease choose the right number.");
+      expect(shown.reply).toBe("Please confirm the new address for this reservation:\n\n📅 Sun 1 Nov · 9 am · 💈 Lenny\n📍 New address: Hawally, Block 7, Street 9, House 1\n📍 Location: https://maps.app.goo.gl/new\n\n1. Confirm ✅\n2. Back to the previous step\n\nPlease choose the right number.");
       expect((await advance(shown.state, "2", one, noAi)).state.step).toBe("address");
       const sent = await advance(shown.state, "1", one, noAi);
       expect(sent.staff).toEqual({ type: "address_change", reservation: booked, area: { id: "a1", name: "Hawally" }, address: { block: "7", street: "9", houseNumber: "1", buildingName: null, avenue: null, floor: null, apartment: null, mapsUrl: "https://maps.app.goo.gl/new" }, language: "en" });
@@ -970,7 +970,7 @@ describe("WhatsApp flow", () => {
       const area = await advance({ step: "verify", language: "ar", reservation: booked }, "2", one, noAi);
       const written = await advance(area.state, "Hawally", one, noAi);
       const shown = await advance(written.state, "قطعة 7، شارع 9، منزل 1", one, noAi);
-      expect(shown.reply).toContain("يرجى تأكيد العنوان الجديد لهذا الحجز:\n\n📅 الأحد، ١ نوفمبر · 09:00 - 10:00 · 💈 ليني\n📍 العنوان الجديد: Hawally، قطعة 7، شارع 9، منزل 1\n\n1. تأكيد ✅\n2. الرجوع للخطوة السابقة");
+      expect(shown.reply).toContain("يرجى تأكيد العنوان الجديد لهذا الحجز:\n\n📅 الأحد، ١ نوفمبر · 9 صباحاً · 💈 ليني\n📍 العنوان الجديد: Hawally، قطعة 7، شارع 9، منزل 1\n\n1. تأكيد ✅\n2. الرجوع للخطوة السابقة");
       expect((await advance(shown.state, "1", one, noAi)).reply).toBe("✅ تم إرسال طلب تغيير العنوان إلى فريقنا. سنخبرك عند الموافقة عليه.");
     });
 
@@ -999,9 +999,24 @@ describe("WhatsApp flow", () => {
     it("asks the client to confirm or cancel today's reservation, in their language", () => {
       expect(reminder(today, "en")).toEqual({
         state: { step: "reminder", language: "en", reservation: today },
-        reply: "⏰ Reminder: you have a reservation today.\n📅 Fri 30 Oct · 16:00 - 17:00 · 💈 Lenny\n\n1. Confirm ✅\n2. Cancel the reservation ❌\n\nPlease choose the right number.",
+        reply: "⏰ Reminder: you have a reservation today.\n📅 Fri 30 Oct · 4 pm · 💈 Lenny\n\n1. Confirm ✅\n2. Cancel the reservation ❌\n\nPlease choose the right number.",
       });
-      expect(reminder(today, "ar").reply).toMatch(/^⏰ تذكير: لديك حجز اليوم\.\n📅 .+ · 16:00 - 17:00 · 💈 ليني\n\n1\. تأكيد ✅\n2\. إلغاء الحجز ❌\n\nبرجاء اختيار الرقم المناسب$/);
+      expect(reminder(today, "ar").reply).toMatch(/^⏰ تذكير: لديك حجز اليوم\.\n📅 .+ · 4 مساءً · 💈 ليني\n\n1\. تأكيد ✅\n2\. إلغاء الحجز ❌\n\nبرجاء اختيار الرقم المناسب$/);
+    });
+
+    it("shows only the start hour, in 12-hour time, on the confirm summary, the approval and the cancellation", () => {
+      expect(render(atConfirm, context)).toContain("📅 Fri 30 Oct · 4 pm\n");
+      expect(render({ ...atConfirm, language: "ar" }, context)).toMatch(/\n📅 .+ · 4 مساءً\n/);
+      expect(render({ ...atConfirm, startTime: "11:00", endTime: "13:00" }, context)).toContain("· 11 am\n");
+      expect(render({ ...atConfirm, startTime: "12:00", endTime: "13:00", language: "ar" }, context)).toMatch(/ · 12 ظهراً\n/);
+      expect(clientApproved("en", chosen, "Lenny")).toBe("✅ Your reservation is confirmed.\n📅 Fri 30 Oct · 4 pm\n💈 Barber: Lenny");
+      expect(clientApproved("ar", chosen, "ليني")).toMatch(/^✅ تم تأكيد حجزك\.\n📅 .+ · 4 مساءً\n/);
+      expect(clientCancelled("en", today)).toBe("✅ Your reservation was cancelled.\n📅 Fri 30 Oct · 4 pm");
+    });
+
+    it("keeps the minutes of a reservation made in the dashboard at a half hour", () => {
+      expect(reminder({ ...today, startTime: "09:30", endTime: "10:30" }, "en").reply).toContain("📅 Fri 30 Oct · 9:30 am · 💈 Lenny");
+      expect(reminder({ ...today, startTime: "00:30", endTime: "01:30" }, "ar").reply).toMatch(/ · 12:30 صباحاً · /);
     });
 
     it("only thanks the client on confirm", async () => {

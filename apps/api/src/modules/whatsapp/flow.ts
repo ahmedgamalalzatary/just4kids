@@ -204,10 +204,13 @@ const dateLabel = (date: string, language: Language) => new Date(`${date}T12:00:
 
 const hourOf = (time: string) => Number(time.slice(0, 2));
 const clock = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
-function hourLabel(time: string, language: Language) {
-  const hour = hourOf(time), text = copy[language];
-  return `${hour % 12 || 12} ${hour === 12 ? text.noon : hour < 12 ? text.am : text.pm}`;
+/** A HH:mm time in 12-hour time, e.g. "4 pm" or "4:30 مساءً"; the minutes are shown only when not on the hour. */
+export function hourLabel(time: string, language: Language) {
+  const hour = hourOf(time), minutes = time.slice(3, 5), text = copy[language];
+  return `${hour % 12 || 12}${minutes && minutes !== "00" ? `:${minutes}` : ""} ${hour === 12 ? text.noon : hour < 12 ? text.am : text.pm}`;
 }
+/** A reservation's start and end in 12-hour time, for staff, e.g. "4 مساءً - 6 مساءً". */
+export const timeRange = (start: string, end: string, language: Language) => `${hourLabel(start, language)} - ${hourLabel(end, language)}`;
 const barberFree = (barberId: string | undefined, context: FlowContext) => context.free[barberId ?? ""] ?? {};
 /** The visit's whole hours from the dashboard's row for the number of children, or its length for other counts. Staff can change a reservation in the dashboard. */
 function visitHours(state: WhatsAppFlow, context: FlowContext) {
@@ -310,14 +313,14 @@ const offeredBarbers = (state: WhatsAppFlow, context: FlowContext) => (state.off
 
 export function clientApproved(language: Language | null, details: { date: string; startTime: string; endTime: string }, barber: string) {
   const text = copy[language ?? "ar"];
-  return text.approved(dateLabel(details.date, language ?? "ar"), `${details.startTime} - ${details.endTime}`, barber);
+  return text.approved(dateLabel(details.date, language ?? "ar"), hourLabel(details.startTime, language ?? "ar"), barber);
 }
 export function clientRejected(language: Language | null, reason: string | null) { return copy[language ?? "ar"].rejected(reason); }
 
 /** One reservation as the client sees it: day, time and barber, and whether staff still have to confirm it. */
 function reservationLine(reservation: WhatsAppReservation, language: Language) {
   const text = copy[language];
-  const line = `${dateLabel(reservation.date, language)} · ${reservation.startTime} - ${reservation.endTime} · 💈 ${reservation.barber ? barberName(reservation.barber, language) : text.any}`;
+  const line = `${dateLabel(reservation.date, language)} · ${hourLabel(reservation.startTime, language)} · 💈 ${reservation.barber ? barberName(reservation.barber, language) : text.any}`;
   return reservation.kind === "request" ? `${line} ${text.waiting}` : line;
 }
 const reservationKey = (reservation: WhatsAppReservation) => reservation.kind === "booking" ? `booking:${reservation.id}` : `request:${reservation.number}`;
@@ -325,7 +328,7 @@ const reservationKey = (reservation: WhatsAppReservation) => reservation.kind ==
 const offeredReservations = (state: WhatsAppFlow, context: FlowContext) => (state.offered ?? (context.reservations ?? []).map(reservationKey)).flatMap(key => (context.reservations ?? []).filter(item => reservationKey(item) === key));
 export function clientCancelled(language: Language | null, reservation: WhatsAppReservation) {
   const chosen = language ?? "ar";
-  return copy[chosen].cancelled(`${dateLabel(reservation.date, chosen)} · ${reservation.startTime} - ${reservation.endTime}`);
+  return copy[chosen].cancelled(`${dateLabel(reservation.date, chosen)} · ${hourLabel(reservation.startTime, chosen)}`);
 }
 export function clientCancelRefused(language: Language | null, reason: string | null) { return copy[language ?? "ar"].cancelRefused(reason); }
 export function clientAddressChanged(language: Language | null, reservation: WhatsAppReservation, area: string, address: WhatsAppAddress) {
@@ -378,7 +381,7 @@ function summary(state: WhatsAppFlow, context: FlowContext, language: Language) 
   return [
     text.confirmHead, "", hospital ? text.hospitalService : text.service, text.forLine(state.adults ?? 0, state.children ?? 0),
     `${text.barberLine} ${state.barber ? barberName(state.barber, language) : text.any}`,
-    `📅 ${dateLabel(state.date!, language)} · ${state.startTime} - ${state.endTime}`,
+    `📅 ${dateLabel(state.date!, language)} · ${hourLabel(state.startTime!, language)}`,
     ...(state.extra ? [`${text.extraLine} ${extraLabel(state.extra, language)}`] : []),
     location,
     ...(address.mapsUrl ? [`${text.locationLine} ${address.mapsUrl}`] : []),

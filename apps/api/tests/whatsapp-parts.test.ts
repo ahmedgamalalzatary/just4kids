@@ -180,13 +180,13 @@ describe("staff messages", () => {
   const details = { who: "family" as const, adults: 1, children: 2, specialChildren: 1, barberId: "b1", barberName: "Lenny", date: "2026-11-01", startTime: "16:00", endTime: "18:00", areaId: "a1", area: "Hawally", address };
   it("sends the full request and how to answer it", () => {
     expect(staffMessage({ type: "new_request", details }, "+96550000001", 12)).toBe([
-      "طلب حجز جديد من واتساب #12", "العميل: +96550000001", "لمن: كبار وأطفال", "الكبار: 1", "الأطفال: 2", "ذوو احتياجات خاصة: 1", "الحلاق: Lenny", "التاريخ: 2026-11-01", "الوقت: 16:00 - 18:00", "المنطقة: Hawally", "العنوان: قطعة 3، شارع 5، منزل 12",
+      "طلب حجز جديد من واتساب #12", "العميل: +96550000001", "لمن: كبار وأطفال", "الكبار: 1", "الأطفال: 2", "ذوو احتياجات خاصة: 1", "الحلاق: Lenny", "التاريخ: 2026-11-01", "الوقت: 4 مساءً - 6 مساءً", "المنطقة: Hawally", "العنوان: قطعة 3، شارع 5، منزل 12",
       "", "للموافقة: yes 12", "للرفض: no 12 <السبب>", "لتعديل العنوان: address 12 قطعة 3، شارع 5، منزل 10، <رابط الخرائط>", "أو أنشئ الحجز من لوحة التحكم، ثم ارفض الطلب هنا.",
     ].join("\n"));
   });
   it("tells staff about a client who tried twice and found no barber, without a barber, date or time", () => {
     expect(staffMessage({ type: "no_barber", tried: ["2026-11-01 13:00", "2026-11-01 16:00"], details: { ...details, barberId: null, barberName: null } }, "+96550000001", null)).toBe([
-      "⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً", "العميل: +96550000001", "الأوقات التي جربها: 2026-11-01 13:00، 2026-11-01 16:00",
+      "⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً", "العميل: +96550000001", "الأوقات التي جربها: 2026-11-01 1 مساءً، 2026-11-01 4 مساءً",
       "لمن: كبار وأطفال", "الكبار: 1", "الأطفال: 2", "ذوو احتياجات خاصة: 1", "المنطقة: Hawally", "العنوان: قطعة 3، شارع 5، منزل 12", "", "تواصل مع العميل لترتيب موعد إن أمكن.",
     ].join("\n"));
   });
@@ -225,13 +225,13 @@ describe("staff messages", () => {
   it("copies a change request as written, and alerts when the AI fails", () => {
     expect(staffMessage({ type: "change", text: "ألغ الأحد" }, "+96550000001", null, [7])).toBe(["Client wants to change or cancel", "Client: +96550000001", "Requests: #7", "Message: ألغ الأحد"].join("\n"));
     const reservation = { kind: "booking" as const, id: "k1", reference: "J4K-AAA", date: "2026-11-01", startTime: "09:00", endTime: "10:00", barber: { name: "Lenny" } };
-    expect(staffMessage({ type: "change", text: "اجعله الخامسة", reservation }, "+96550000001", null)).toBe(["Client wants to change a reservation", "Client: +96550000001", "Reservation: J4K-AAA · 2026-11-01 · 09:00 - 10:00 · Lenny", "Message: اجعله الخامسة"].join("\n"));
+    expect(staffMessage({ type: "change", text: "اجعله الخامسة", reservation }, "+96550000001", null)).toBe(["Client wants to change a reservation", "Client: +96550000001", "Reservation: J4K-AAA · 2026-11-01 · 9 am - 10 am · Lenny", "Message: اجعله الخامسة"].join("\n"));
   });
 
   it("asks staff to approve or refuse a cancellation, for a reservation or a request still waiting", () => {
     const booked = { kind: "booking" as const, id: "k1", reference: "J4K-AAA", date: "2026-11-01", startTime: "09:00", endTime: "10:00", barber: { name: "Lenny" } };
     expect(staffMessage({ type: "cancel", reservation: booked, language: "ar" }, "+96550000001", 15)).toBe([
-      "طلب إلغاء حجز من واتساب #15", "العميل: +96550000001", "الحجز: J4K-AAA", "الحلاق: Lenny", "التاريخ: 2026-11-01", "الوقت: 09:00 - 10:00", "",
+      "طلب إلغاء حجز من واتساب #15", "العميل: +96550000001", "الحجز: J4K-AAA", "الحلاق: Lenny", "التاريخ: 2026-11-01", "الوقت: 9 صباحاً - 10 صباحاً", "",
       "لإلغاء الحجز: yes 15", "للرفض والتواصل مع العميل: no 15 <السبب>",
     ].join("\n"));
     const waiting = { kind: "request" as const, number: 7, date: "2026-11-05", startTime: "11:00", endTime: "12:00", barber: null };

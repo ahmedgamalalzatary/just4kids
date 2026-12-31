@@ -690,7 +690,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     await sweepAt(day, "07:59");
     expect(to(chatId)).toEqual([]);
     await sweepAt(day, "08:00");
-    expect(to(chatId).map(message => message.text)).toEqual([expect.stringMatching(/^⏰ Reminder: you have a reservation today\.\n📅 .+ · 12:00 - 13:00 · 💈 .+\n\n1\. Confirm ✅\n2\. Cancel the reservation ❌\n\nPlease choose the right number\.$/)]);
+    expect(to(chatId).map(message => message.text)).toEqual([expect.stringMatching(/^⏰ Reminder: you have a reservation today\.\n📅 .+ · 12 pm · 💈 .+\n\n1\. Confirm ✅\n2\. Cancel the reservation ❌\n\nPlease choose the right number\.$/)]);
     await sweepAt(day, "09:00");
     expect(to(chatId)).toHaveLength(1);
   });
@@ -707,7 +707,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     // The reservation started at 12:00 and the barber is late.
     await ask("12:20");
     expect(h.sent.map(message => message.chatId)).toEqual([barberChat, staffChat, chatId]);
-    expect(h.sent[0]!.text).toBe(`Client ${phone} with the reservation at 12:00 today (${booking.reference}) wants to know where you are. Please contact the staff directly.`);
+    expect(h.sent[0]!.text).toBe(`Client ${phone} with the reservation at 12 pm today (${booking.reference}) wants to know where you are. Please contact the staff directly.`);
     expect(h.sent[1]!.text).toContain("The barber was messaged to contact the staff.");
     expect(h.sent[2]!.text).toMatch(/^📞 /);
     await ask("12:40");
@@ -737,7 +737,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
   it("checks the reservation with option 5, and offers to book when there is none", async () => {
     const { phone } = await approved();
     await send(phone, "hi", "1", "5");
-    expect(h.sent.at(-1)!.text).toMatch(/^📋 Your reservation:\n📅 .+ · 12:00 - 13:00 · 💈 .+\n\n1\. Confirm ✅\n2\. Change address\n3\. Cancel the reservation ❌\n4\. Back to the previous step\n\nPlease choose the right number\.$/);
+    expect(h.sent.at(-1)!.text).toMatch(/^📋 Your reservation:\n📅 .+ · 12 pm · 💈 .+\n\n1\. Confirm ✅\n2\. Change address\n3\. Cancel the reservation ❌\n4\. Back to the previous step\n\nPlease choose the right number\.$/);
     await send(phone, "1");
     expect(h.sent.at(-1)!.text).toBe("✅ Thank you for confirming. See you then!");
     const other = client();
@@ -810,7 +810,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     expect(toStaff[0]!.text).toContain(`الحجز: ${booking.reference}`);
     expect(toStaff[0]!.text).toContain("لا يلزم أي إجراء.");
     expect(toStaff[0]!.text).not.toContain("yes ");
-    expect(to(chatId).map(message => message.text)).toEqual([expect.stringMatching(/^✅ Your reservation was cancelled\.\n📅 .+ · 12:00 - 13:00/)]);
+    expect(to(chatId).map(message => message.text)).toEqual([expect.stringMatching(/^✅ Your reservation was cancelled\.\n📅 .+ · 12 pm/)]);
     // The decision is already made, so staff cannot act on it any more.
     h.sent.length = 0;
     await fromStaff(`no ${cancel.number}`);
@@ -905,7 +905,7 @@ describe("one upcoming reservation, the reservation-day reminder, and cancelling
     expect((await stored(phone)).requests.at(-1)!.status).toBe("approved");
     expect(h.sent.map(message => message.chatId)).toEqual([staffChat, chatId]);
     expect(h.sent[0]!.text).toBe(`Address change #${number} approved. Reservation ${booking.reference} now has the new address. The client was told.`);
-    expect(h.sent[1]!.text).toMatch(/^✅ Your reservation's address was changed\.\n📅 .+ · 12:00 - 13:00 · 💈 .+\n📍 .+$/);
+    expect(h.sent[1]!.text).toMatch(/^✅ Your reservation's address was changed\.\n📅 .+ · 12 pm · 💈 .+\n📍 .+$/);
     expect(h.sent[1]!.text.endsWith(`📍 ${areaName}, Block 7, Street 9, House 1`)).toBe(true);
     // The next booking offers the reservation's new address.
     await connection.db.update(bookings).set({ visitStatus: "completed" }).where(eq(bookings.id, booking.id));

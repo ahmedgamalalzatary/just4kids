@@ -1,5 +1,5 @@
 import type { WhatsAppAddress, WhatsAppHospital, WhatsAppRequestDetails, WhatsAppWho } from "@just4kids/db/schema";
-import { extraNote, type BarberVisit, type StaffNotice } from "./flow.js";
+import { extraNote, hourLabel, timeRange, type BarberVisit, type StaffNotice } from "./flow.js";
 import { addressText, homeLabels, parseLabeledParts } from "./address-input.js";
 
 const ADDRESS_FORMAT = "address 12 block 3, street 5, house 10, https://maps.app.goo.gl/...";
@@ -10,6 +10,8 @@ const WHO_LABELS: Record<WhatsAppWho, string> = { boy: "ولد", girl: "بنت",
 export const hospitalNote = (hospital: WhatsAppHospital) => `المستشفى: جناح ${hospital.wing}، دور ${hospital.floor}، غرفة ${hospital.room}`;
 // The optional 2nd mobile number from the booking website, on the staff message and as a reservation note.
 export const secondPhoneNote = (phone: string) => `رقم الجوال الثاني: ${phone}`;
+// A time a client tried, saved as "YYYY-MM-DD HH:mm", with the hour in 12-hour time.
+const triedLabel = (tried: string) => { const [date, time] = tried.split(" "); return time ? `${date} ${hourLabel(time, "ar")}` : tried; };
 
 /** A request's lines; without the visit, the barber, date and time are left out (the client found no barber). */
 function requestLines(details: WhatsAppRequestDetails, visit = true) {
@@ -18,7 +20,7 @@ function requestLines(details: WhatsAppRequestDetails, visit = true) {
   return [
     ...(details.who ? [`لمن: ${WHO_LABELS[details.who]}`] : []), `الكبار: ${details.adults}`, `الأطفال: ${details.children}`, ...(details.specialChildren ? [`ذوو احتياجات خاصة: ${details.specialChildren}`] : []),
     ...(details.visitType ? [`نوع الزيارة: ${details.visitType === "hospital" ? "مستشفى" : "منزل"}`] : []),
-    ...(visit ? [`الحلاق: ${details.barberName ?? "أي حلاق (يختار الموظف)"}`, `التاريخ: ${details.date}`, `الوقت: ${details.startTime} - ${details.endTime}`] : []), ...(details.extra ? [extraNote(details.extra)] : []),
+    ...(visit ? [`الحلاق: ${details.barberName ?? "أي حلاق (يختار الموظف)"}`, `التاريخ: ${details.date}`, `الوقت: ${timeRange(details.startTime, details.endTime, "ar")}`] : []), ...(details.extra ? [extraNote(details.extra)] : []),
     ...(details.extraHourBusy ? ["⚠️ الحلاق غير متاح في ساعة الخدمة الإضافية. تواصل مع العميل وأنشئ الحجز يدوياً من لوحة التحكم."] : []),
     `المنطقة: ${details.area}`, ...(details.hospital ? [`موقع المستشفى: جناح ${details.hospital.wing}، دور ${details.hospital.floor}، غرفة ${details.hospital.room}`] : []), ...(typed ? [`العنوان: ${typed}`] : []), ...(address.mapsUrl ? [`الموقع: ${address.mapsUrl}`] : []),
     ...(details.secondPhone ? [secondPhoneNote(details.secondPhone)] : []),
@@ -37,33 +39,33 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
   if (notice.type === "cancel") {
     const { reservation } = notice;
     const which = reservation.kind === "booking" ? reservation.reference : `طلب واتساب #${reservation.number} (لم تتم الموافقة عليه بعد)`;
-    const lines = [`العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${reservation.startTime} - ${reservation.endTime}`];
+    const lines = [`العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${timeRange(reservation.startTime, reservation.endTime, "ar")}`];
     if (notice.automatic) return [`تم إلغاء حجز تلقائياً من واتساب #${requestNumber}`, ...lines, "", "لا يلزم أي إجراء."].join("\n");
     return [`طلب إلغاء حجز من واتساب #${requestNumber}`, ...lines, "", `لإلغاء الحجز: yes ${requestNumber}`, `للرفض والتواصل مع العميل: no ${requestNumber} <السبب>`].join("\n");
   }
   if (notice.type === "change" && notice.reservation) {
     const { reservation } = notice;
     const which = reservation.kind === "booking" ? reservation.reference : `Request #${reservation.number} (not approved yet)`;
-    return ["Client wants to change a reservation", `Client: ${phone}`, `Reservation: ${which} · ${reservation.date} · ${reservation.startTime} - ${reservation.endTime} · ${reservation.barber?.name ?? "any barber"}`, `Message: ${notice.text}`].join("\n");
+    return ["Client wants to change a reservation", `Client: ${phone}`, `Reservation: ${which} · ${reservation.date} · ${timeRange(reservation.startTime, reservation.endTime, "en")} · ${reservation.barber?.name ?? "any barber"}`, `Message: ${notice.text}`].join("\n");
   }
   if (notice.type === "address_change") {
     const { reservation, previous } = notice;
     const which = reservation.kind === "booking" ? reservation.reference : `طلب واتساب #${reservation.number} (لم تتم الموافقة عليه بعد)`;
     const line = (area: string, address: WhatsAppAddress) => [area, addressText(address, "ar")].filter(Boolean).join("، ");
     return [
-      `طلب تغيير عنوان حجز من واتساب #${requestNumber}`, `العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${reservation.startTime} - ${reservation.endTime}`,
+      `طلب تغيير عنوان حجز من واتساب #${requestNumber}`, `العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${timeRange(reservation.startTime, reservation.endTime, "ar")}`,
       ...(previous ? [`العنوان الحالي: ${line(previous.area, previous.address)}`] : []),
       `العنوان الجديد: ${line(notice.area.name, notice.address)}`, ...(notice.address.mapsUrl ? [`الموقع: ${notice.address.mapsUrl}`] : []),
       "", `للموافقة وتغيير العنوان: yes ${requestNumber}`, `للرفض والتواصل مع العميل: no ${requestNumber} <السبب>`,
     ].join("\n");
   }
   if (notice.type === "no_barber") {
-    return [`⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً`, `العميل: ${phone}`, `الأوقات التي جربها: ${notice.tried.join("، ")}`, ...requestLines(notice.details, false), "", "تواصل مع العميل لترتيب موعد إن أمكن."].join("\n");
+    return [`⚠️ عميل حاول الحجز من واتساب مرتين ولم يجد حلاقاً متاحاً`, `العميل: ${phone}`, `الأوقات التي جربها: ${notice.tried.map(triedLabel).join("، ")}`, ...requestLines(notice.details, false), "", "تواصل مع العميل لترتيب موعد إن أمكن."].join("\n");
   }
   if (notice.type === "barber_eta") {
     const { visit } = notice;
     const outcome = { told: "The barber was messaged to contact the staff.", told_earlier: "The barber was already messaged today.", no_phone: "The barber's account is disabled, so they were not messaged." }[notice.barber ?? "no_phone"];
-    return ["Client asks where the barber is", `Client: ${phone}`, `Reservation: ${visit.reference} · ${visit.date} · ${visit.startTime} - ${visit.endTime} · ${visit.barber.name}`, outcome, "Please update the client."].join("\n");
+    return ["Client asks where the barber is", `Client: ${phone}`, `Reservation: ${visit.reference} · ${visit.date} · ${timeRange(visit.startTime, visit.endTime, "en")} · ${visit.barber.name}`, outcome, "Please update the client."].join("\n");
   }
   if (notice.type === "change") return ["Client wants to change or cancel", `Client: ${phone}`, ...(earlierRequests.length ? [`Requests: ${earlierRequests.map(number => `#${number}`).join(", ")}`] : []), `Message: ${notice.text}`].join("\n");
   return ["WhatsApp message for staff", `Client: ${phone}`, notice.summary].join("\n");
@@ -71,11 +73,11 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
 
 /** The English message to the barber of today's reservation when the client asks where they are. */
 export const barberEtaMessage = (visit: BarberVisit, phone: string) =>
-  `Client ${phone} with the reservation at ${visit.startTime} today (${visit.reference}) wants to know where you are. Please contact the staff directly.`;
+  `Client ${phone} with the reservation at ${hourLabel(visit.startTime, "en")} today (${visit.reference}) wants to know where you are. Please contact the staff directly.`;
 
 /** The Arabic message to staff when the barber marks a reservation completed. */
 export const visitCompletedMessage = (visit: { reference: string; phone: string; barber: string; date: string; startTime: string; endTime: string }) =>
-  ["✅ تم إنجاز الحجز", `العميل: ${visit.phone}`, `الحجز: ${visit.reference}`, `الحلاق: ${visit.barber}`, `التاريخ: ${visit.date}`, `الوقت: ${visit.startTime} - ${visit.endTime}`, "", "لا يلزم أي إجراء."].join("\n");
+  ["✅ تم إنجاز الحجز", `العميل: ${visit.phone}`, `الحجز: ${visit.reference}`, `الحلاق: ${visit.barber}`, `التاريخ: ${visit.date}`, `الوقت: ${timeRange(visit.startTime, visit.endTime, "ar")}`, "", "لا يلزم أي إجراء."].join("\n");
 
 /** The English alert sent to the staff number when the AI cannot answer a client. */
 export function aiFailureMessage(phone: string, reason: string, texts: string[]) {
