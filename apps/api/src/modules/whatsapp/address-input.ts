@@ -29,10 +29,10 @@ export function parseLabeledParts<Key extends string>(raw: string, labels: Recor
   return parts;
 }
 
-/** All supplied details are visible in the client confirmation and staff hand-off. */
-export function addressText(address: WhatsAppAddress, language: "en" | "ar") {
+/** All supplied details are visible in the client confirmation and staff hand-off; clients read "بيت", staff "منزل". */
+export function addressText(address: WhatsAppAddress, language: "en" | "ar", reader: "client" | "staff" = "client") {
   const labels = language === "ar"
-    ? ["قطعة", "شارع", "منزل", "بناية", "جادة", "دور", "شقة", "بوابة", "الرقم الآلي"]
+    ? ["قطعة", "شارع", reader === "staff" ? "منزل" : "بيت", "بناية", "جادة", "دور", "شقة", "بوابة", "الرقم الآلي"]
     : ["Block", "Street", "House", "Building", "Avenue", "Floor", "Apartment", "Gate", "Blue number"];
   const values = [address.block, address.street, address.houseNumber, address.buildingName, address.avenue, address.floor, address.apartment, address.gate, address.blueNumber];
   return values.flatMap((value, index) => value && value !== ADDRESS_NOT_PROVIDED ? [`${labels[index]} ${value}`] : []).join(language === "ar" ? "، " : ", ");

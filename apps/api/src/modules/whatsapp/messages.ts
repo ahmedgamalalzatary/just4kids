@@ -16,7 +16,7 @@ const triedLabel = (tried: string) => { const [date, time] = tried.split(" "); r
 /** A request's lines; without the visit, the barber, date and time are left out (the client found no barber). */
 function requestLines(details: WhatsAppRequestDetails, visit = true) {
   const { address } = details;
-  const typed = addressText(address, "ar");
+  const typed = addressText(address, "ar", "staff");
   return [
     ...(details.who ? [`لمن: ${WHO_LABELS[details.who]}`] : []), `الكبار: ${details.adults}`, `الأطفال: ${details.children}`, ...(details.specialChildren ? [`ذوو احتياجات خاصة: ${details.specialChildren}`] : []),
     ...(details.visitType ? [`نوع الزيارة: ${details.visitType === "hospital" ? "مستشفى" : "منزل"}`] : []),
@@ -51,7 +51,7 @@ export function staffMessage(notice: StaffNotice, phone: string, requestNumber: 
   if (notice.type === "address_change") {
     const { reservation, previous } = notice;
     const which = reservation.kind === "booking" ? reservation.reference : `طلب واتساب #${reservation.number} (لم تتم الموافقة عليه بعد)`;
-    const line = (area: string, address: WhatsAppAddress) => [area, addressText(address, "ar")].filter(Boolean).join("، ");
+    const line = (area: string, address: WhatsAppAddress) => [area, addressText(address, "ar", "staff")].filter(Boolean).join("، ");
     return [
       `طلب تغيير عنوان حجز من واتساب #${requestNumber}`, `العميل: ${phone}`, `الحجز: ${which}`, `الحلاق: ${reservation.barber?.name ?? "أي حلاق"}`, `التاريخ: ${reservation.date}`, `الوقت: ${timeRange(reservation.startTime, reservation.endTime, "ar")}`,
       ...(previous ? [`العنوان الحالي: ${line(previous.area, previous.address)}`] : []),

@@ -107,12 +107,12 @@ it("keeps what was typed when the bot asks again for a missing address part", as
 it("shows the bot's final reply, and starts again from the beginning", async () => {
   mount({ step: "menu", language: null, message: "✅ Your request was sent to our team.", options: [], finished: true }, { ...menu, step: "language", message: "Select your language" });
   expect(await screen.findByText("✅ Your request was sent to our team.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "العودة للبداية" }));
+  await userEvent.click(screen.getByRole("button", { name: "نرجع للبداية" }));
   expect(await screen.findByText("Select your language")).toBeInTheDocument();
 });
 
 it("tells the client in both languages when the link has expired", async () => {
   mount({ status: 404, code: "LINK_EXPIRED" });
   await waitFor(() => expect(screen.getByText("This link has expired. Send us a message on WhatsApp for a new link.")).toBeInTheDocument());
-  expect(screen.getByText("انتهت صلاحية هذا الرابط. أرسل لنا رسالة على واتساب لتحصل على رابط جديد.")).toBeInTheDocument();
+  expect(screen.getByText("هالرابط انتهى. أرسل لنا رسالة على الواتساب وبنعطيك رابط جديد 😊")).toBeInTheDocument();
 });

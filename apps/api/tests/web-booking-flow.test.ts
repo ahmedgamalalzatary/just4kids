@@ -27,7 +27,7 @@ function web(context: FlowContext, ...inputs: WebInput[]) {
 describe("Website booking on the WhatsApp flow", () => {
   it("adds the website link to the first message only when the website is on", () => {
     const first = render({ step: "language", language: null }, { ...context, webLink: true });
-    expect(first).toBe(`معاك يوسف - المساعد الافتراضي 🤖 *الرد الآلي*\nلو حابب تكمل حجز من الموقع اضغط على اللينك التالى\n${WEB_LINK}\nلو حابب تكمل حجز من الواتساب\nSelect your language / اختار اللغة:\n\n1. English\n2. العربية\n\nبرجاء اختيار الرقم المناسب\nPlease choose the right number.`);
+    expect(first).toBe(`هلا فيك نورتنا ✨\nمعاك يوسف، مساعدك من Just4Kids، وأنا وياك خطوة بخطوة لين نخلص الحجز 💛\n\nتبي تكمل الحجز شلون؟\n\nمن الموقع، اضغط هني:\n${WEB_LINK}\n\nأو نكمل هني بالواتساب، بس اختر اللغة اللي تبيها:\n\n1. English\n2. العربية\n\nبانتظار اختيارك 😊`);
     expect(render({ step: "language", language: null }, context)).not.toContain(WEB_LINK);
     // Going back to the language list later in the chat is not the first message.
     expect(render({ step: "language", language: "ar" }, { ...context, webLink: true })).not.toContain(WEB_LINK);
@@ -36,7 +36,7 @@ describe("Website booking on the WhatsApp flow", () => {
   it("starts at the language list", () => {
     const view = webView(applyWeb(null, null, context), context);
     expect(view).toMatchObject({ step: "language", finished: false, options: [{ choice: 1, label: "English" }, { choice: 2, label: "العربية" }] });
-    expect(view.message).toBe("معاك يوسف - المساعد الافتراضي 🤖 *الرد الآلي*\n\nSelect your language / اختر اللغة:");
+    expect(view.message).toBe("هلا فيك نورتنا ✨\nمعاك يوسف، مساعدك من Just4Kids، وأنا وياك خطوة بخطوة لين نخلص الحجز 💛\n\nاختر اللغة اللي تبيها:");
   });
 
   it("books exactly what the chat books for the same choices", async () => {
@@ -116,7 +116,7 @@ describe("Website booking on the WhatsApp flow", () => {
       const wrong = applyWeb(atAddress, { address, mapsUrl: null, secondPhone: "call me" }, context);
       expect(wrong.state.step).toBe("address");
       expect(wrong.reply).toMatch(/^⚠️ Please write the 2nd mobile number in digits, for example 50000000\./);
-      expect(applyWeb({ ...atAddress, language: "ar" }, { address, mapsUrl: null, secondPhone: "12" }, context).reply).toMatch(/^⚠️ اكتب رقم الجوال الثاني بالأرقام، مثال: 50000000\./);
+      expect(applyWeb({ ...atAddress, language: "ar" }, { address, mapsUrl: null, secondPhone: "12" }, context).reply).toMatch(/^⚠️ اكتب رقم الجوال الثاني بالأرقام، مثلاً: 50000000\./);
     });
   });
 
@@ -138,7 +138,7 @@ describe("Website booking on the WhatsApp flow", () => {
   it("refuses a new booking while one is upcoming, with the chat's message", () => {
     const turn = web({ ...context, reservations: [booked] }, { choice: 2 }, { choice: 1 });
     expect(turn.state.step).toBe("menu");
-    expect(webView(turn, context).message).toContain("⚠️ لديك حجز قادم، لذلك لا يمكن حجز موعد جديد.");
+    expect(webView(turn, context).message).toContain("⚠️ عندك حجز جاي، عشان جذي ما تقدر تحجز موعد جديد.");
   });
 
   it("goes back to the main menu on request, as the word menu does in the chat", () => {

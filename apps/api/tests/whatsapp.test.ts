@@ -179,7 +179,7 @@ describe("WhatsApp webhook", () => {
     expect(h.rejected).toEqual([ringing.data.callId, ringing.data.callId]);
     const answers = h.sent.filter(item => item.chatId === chatId);
     expect(answers).toHaveLength(3);
-    expect(answers.at(-1)!.text).toMatch(/^عذراً، لا نستقبل المكالمات أو الرسائل الصوتية على هذا الرقم\..*\n1\. حجز موعد/s);
+    expect(answers.at(-1)!.text).toMatch(/^للأسف ما نستقبل مكالمات أو رسائل صوتية على هالرقم 🙏.*\n1\. حجز موعد/s);
     expect((await stored(phone)).messages.filter(item => item.direction === "inbound").map(item => item.body)).toEqual(["مرحبا", "2", "[call]"]);
     expect(h.aiCalls).toHaveLength(0);
   });
@@ -189,7 +189,7 @@ describe("WhatsApp webhook", () => {
     await deliver(h.app, payload(phone, "مرحبا")); await h.whatsapp.idle();
     await deliver(h.app, payload(phone, "2")); await h.whatsapp.idle();
     await deliver(h.app, payload(phone, "", { type: "voice" })); await h.whatsapp.idle();
-    expect(h.sent.filter(item => item.chatId === chatId).at(-1)!.text).toMatch(/^عذراً، لا نستقبل المكالمات أو الرسائل الصوتية.*\n1\. حجز موعد/s);
+    expect(h.sent.filter(item => item.chatId === chatId).at(-1)!.text).toMatch(/^للأسف ما نستقبل مكالمات أو رسائل صوتية.*\n1\. حجز موعد/s);
     expect(h.aiCalls).toHaveLength(0);
   });
 
@@ -235,7 +235,7 @@ async function toConfirm(phone: string, time = nextWindow(), extra = "1") {
 }
 // After the address, this file's barber is suggested; the client accepts.
 async function acceptSuggestion(phone: string) {
-  const suggested = listOption(`OK, book with ${barberName}`) ?? listOption(`موافق، الحجز مع ${barberName}`);
+  const suggested = listOption(`OK, book with ${barberName}`) ?? listOption(`تمام، احجز مع ${barberName}`);
   if (!suggested) throw new Error(`Barber "${barberName}" was not suggested:\n${h.sent.at(-1)?.text}`);
   await deliver(h.app, payload(phone, suggested)); await h.whatsapp.idle();
 }
@@ -326,7 +326,7 @@ describe("WhatsApp booking flow", () => {
   it("tells a client with nothing to cancel so, and sends staff nothing", async () => {
     const { phone } = client();
     for (const text of ["مرحبا", "2", "4"]) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); }
-    expect(h.sent.at(-1)!.text).toMatch(/^لم نجد حجزاً قادماً على هذا الرقم\.\n\n✂️/);
+    expect(h.sent.at(-1)!.text).toMatch(/^ما لقينا حجز جاي على هالرقم\.\n\nهلا فيك/);
     expect(h.sent.some(message => message.chatId === staffChat)).toBe(false);
   });
 

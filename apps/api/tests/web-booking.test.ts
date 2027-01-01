@@ -137,7 +137,7 @@ afterAll(async () => {
 describe("Booking website", () => {
   it("offers a personal link in the first WhatsApp message, and keeps only its hash", async () => {
     const { phone, token, first } = await linked();
-    expect(first).toMatch(new RegExp(`^معاك يوسف - المساعد الافتراضي 🤖 \\*الرد الآلي\\*\\nلو حابب تكمل حجز من الموقع اضغط على اللينك التالى\\n${origin}/book/${token}\\nلو حابب تكمل حجز من الواتساب\\nSelect your language / اختار اللغة:\\n\\n1\\. English\\n2\\. العربية`));
+    expect(first).toMatch(new RegExp(`^هلا فيك نورتنا ✨\\nمعاك يوسف، مساعدك من Just4Kids، وأنا وياك خطوة بخطوة لين نخلص الحجز 💛\\n\\nتبي تكمل الحجز شلون؟\\n\\nمن الموقع، اضغط هني:\\n${origin}/book/${token}\\n\\nأو نكمل هني بالواتساب، بس اختر اللغة اللي تبيها:\\n\\n1\\. English\\n2\\. العربية`));
     const { conversation } = await stored(phone);
     const links = await connection.db.select().from(whatsappWebLinks).where(eq(whatsappWebLinks.conversationId, conversation.id));
     expect(links.map(link => link.tokenHash)).toEqual([webLinkHash(token)]);

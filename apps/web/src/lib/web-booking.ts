@@ -51,11 +51,11 @@ export const webBookingText = {
     optional: "optional", mapsUrl: "Google Maps link", secondPhone: "2nd mobile number", houseOrBuilding: "Fill in the house or the building.", photoOf: (name: string) => `Photo of ${name}`,
   },
   ar: {
-    title: "حجز موعد", loading: "جارٍ التحميل…", back: "رجوع", next: "التالي", startAgain: "العودة للبداية", tryAgain: "حاول مرة أخرى",
-    expired: "انتهت صلاحية هذا الرابط. أرسل لنا رسالة على واتساب لتحصل على رابط جديد.", failed: "تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.",
-    searchArea: "ابحث عن منطقتك", noArea: "لا توجد منطقة بهذا الاسم", fewer: "أقل", more: "أكثر",
-    home: { block: "القطعة", street: "الشارع", houseNumber: "المنزل", buildingName: "البناية", avenue: "الجادة", floor: "الدور", apartment: "الشقة", gate: "البوابة", blueNumber: "الرقم الآلي" },
+    title: "حجز موعد", loading: "لحظة شوي…", back: "رجوع", next: "التالي", startAgain: "نرجع للبداية", tryAgain: "جرب مرة ثانية",
+    expired: "هالرابط انتهى. أرسل لنا رسالة على الواتساب وبنعطيك رابط جديد 😊", failed: "ما قدرنا نتصل. تأكد من الإنترنت وجرب مرة ثانية.",
+    searchArea: "دوّر على منطقتك", noArea: "ما في منطقة بهالاسم", fewer: "أقل", more: "أكثر",
+    home: { block: "القطعة", street: "الشارع", houseNumber: "البيت", buildingName: "البناية", avenue: "الجادة", floor: "الدور", apartment: "الشقة", gate: "البوابة", blueNumber: "الرقم الآلي" },
     hospital: { wing: "الجناح", floor: "الدور", room: "الغرفة" },
-    optional: "اختياري", mapsUrl: "رابط خرائط Google", secondPhone: "رقم الجوال الثاني", houseOrBuilding: "اكتب رقم المنزل أو اسم البناية.", photoOf: (name: string) => `صورة ${name}`,
+    optional: "اختياري", mapsUrl: "رابط خرائط Google", secondPhone: "رقم الجوال الثاني", houseOrBuilding: "اكتب رقم البيت أو اسم البناية.", photoOf: (name: string) => `صورة ${name}`,
   },
 } as const;

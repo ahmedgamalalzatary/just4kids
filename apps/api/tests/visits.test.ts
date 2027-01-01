@@ -235,7 +235,7 @@ describe("telling staff that the barber completed a visit", () => {
     await whatsapp.idle();
     expect(sent.map(message => message.chatId).sort()).toEqual(staff.map(phone => `${phone.slice(1)}@c.us`).sort());
     const [customer] = await connection.db.select({ phone: clients.phone }).from(clients).where(eq(clients.id, clientId));
-    expect(sent[0]!.text).toBe(`✅ تم إنجاز الحجز\nالعميل: ${customer!.phone}\nالحجز: ${done.body.reference}\nالحلاق: barber\nالتاريخ: ${date}\nالوقت: 9 صباحاً - 10 صباحاً\n\nلا يلزم أي إجراء.`);
+    expect(sent[0]!.text).toBe(`✅ تم إنجاز الحجز\nالعميل: ${customer!.phone}\nالحجز: ${done.body.reference}\nالحلاق: barber\nالتاريخ: ${date}\nالوقت: 9 الصبح - 10 الصبح\n\nلا يلزم أي إجراء.`);
   });
   it("sends it once after an arrival, and not again for a repeated click", async () => {
     at("09:00");
