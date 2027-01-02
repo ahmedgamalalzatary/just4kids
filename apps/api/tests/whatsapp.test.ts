@@ -1085,7 +1085,7 @@ describe("staff reminder for undecided requests", () => {
 describe("unfinished booking message", () => {
   const send = async (phone: string, ...texts: string[]) => { for (const text of texts) { await deliver(h.app, payload(phone, text)); await h.whatsapp.idle(); } };
   const sweep = async () => { await h.whatsapp.nudge(); await h.whatsapp.drain(); await h.whatsapp.idle(); };
-  const text = "يمكنكم زيارتنا ف الصالون و يوجد خدمه نسائيه بالصالون";
+  const text = "وتقدرون بعد تزورونا بالصالون، وعندنا بعد قسم نسائي بالصالون 💛\nحياكم الله بأي وقت 😊";
   // Chats left unfinished by earlier tests may get the message in the same sweep, so each test looks at its own chats.
   const to = (chatId: string) => h.sent.filter(message => message.chatId === chatId);
 

@@ -57,7 +57,7 @@ export type StaffNotice =
 export type Turn = { state: WhatsAppFlow; reply: string; staff?: StaffNotice; image?: { media: WhatsAppMedia; caption: string; barberId?: string } };
 
 // The one message (Arabic only) to a client who started a new booking and stopped answering for UNFINISHED_BOOKING_MS.
-export const UNFINISHED_BOOKING_TEXT = "يمكنكم زيارتنا ف الصالون و يوجد خدمه نسائيه بالصالون";
+export const UNFINISHED_BOOKING_TEXT = "وتقدرون بعد تزورونا بالصالون، وعندنا بعد قسم نسائي بالصالون 💛\nحياكم الله بأي وقت 😊";
 export const UNFINISHED_BOOKING_MS = 10 * 60_000;
 // Stands for the client's own booking-website link in the first message, until the service puts the link in.
 export const WEB_LINK = "{{web-link}}";

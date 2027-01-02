@@ -601,7 +601,7 @@ describe("WhatsApp flow", () => {
       expect(unfinishedBooking(null)).toBe(false);
     });
     it("is Arabic only", () => {
-      expect(UNFINISHED_BOOKING_TEXT).toBe("يمكنكم زيارتنا ف الصالون و يوجد خدمه نسائيه بالصالون");
+      expect(UNFINISHED_BOOKING_TEXT).toBe("وتقدرون بعد تزورونا بالصالون، وعندنا بعد قسم نسائي بالصالون 💛\nحياكم الله بأي وقت 😊");
     });
     it("starts a new booking without the earlier booking's reminder mark", async () => {
       const turn = await advance({ step: "menu", language: "en", nudged: true }, "1", context, noAi);
